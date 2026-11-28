@@ -105,6 +105,17 @@ async function main() {
   };
   const toolbarSays = (code) => evalIn(ui.webContents, code);
   const waitState = (test, label, timeout = 8000) => waitFor(() => test(readAloud.state()), label, timeout);
+  // Starts reading and notes what is read as it starts (short text can be read to the end, at
+  // the test's speed, between two looks).
+  const reading = (run) => new Promise((resolve) => {
+    const onChange = (s) => {
+      if (!s.active) return;
+      readAloud.off('change', onChange);
+      resolve({ texts: readAloud.sentences.map((x) => x.text), source: s.source, tabId: s.tabId, count: s.count });
+    };
+    readAloud.on('change', onChange);
+    run();
+  });
 
   // ---------- The button ----------
   check('the read aloud button is not offered on the new tab page', await toolbarSays("document.getElementById('speak').hidden"));
@@ -209,28 +220,24 @@ async function main() {
     const range = document.createRange(); range.selectNodeContents(p);
     const s = getSelection(); s.removeAllRanges(); s.addRange(range);
   })()`);
-  ctx.actions.readAloud('selection');
-  await waitState((s) => s.active, 'reading selection');
-  check('Read selection aloud reads just the selection', readAloud.state().count === 2 && readAloud.sentences[0].text.startsWith('Ruth Okafor') && readAloud.state().source === 'selection',
-    readAloud.sentences.map((s) => s.text).join(' | '));
-  ctx.actions.readAloud('here');
-  await waitState((s) => s.active && s.source === 'here', 'reading from here');
-  check('Read the page from here starts at the selection and goes on', readAloud.sentences[0].text.startsWith('Ruth Okafor') && readAloud.state().count > 3, String(readAloud.state().count));
+  const selected = await reading(() => ctx.actions.readAloud('selection'));
+  check('Read selection aloud reads just the selection', selected.count === 2 && selected.texts[0].startsWith('Ruth Okafor') && selected.source === 'selection', selected.texts.join(' | '));
+  const fromHere = await reading(() => ctx.actions.readAloud('here'));
+  check('Read the page from here starts at the selection and goes on', fromHere.texts[0].startsWith('Ruth Okafor') && fromHere.count > 3 && fromHere.source === 'here', String(fromHere.count));
 
   // ---------- What stops and pauses reading ----------
   await load(`${base}/page/Other`, page);
   await waitState((s) => !s.active, 'stopped on navigation');
   check('going to another page stops reading', !readAloud.active);
-  ctx.actions.readAloud();
-  await waitState((s) => s.active, 'reading other page');
-  check('a short page is read too, its title first', readAloud.sentences.map((s) => s.text).join(' | ') === 'Other | Other is a page. | It has two sentences.',
-    readAloud.sentences.map((s) => s.text).join(' | '));
+  const short = await reading(() => ctx.actions.readAloud());
+  check('a short page is read too, its title first', short.texts.join(' | ') === 'Other | Other is a page. | It has two sentences.', short.texts.join(' | '));
+  readAloud.stop();
   // A longer page for what follows, so reading doesn't end first.
   await load(`${base}/article`, page);
   ctx.actions.readAloud();
   await waitState((s) => s.active && s.count > 10, 'reading the article again');
   settings.update({ speechBackground: false });
-  const second = tabs.create({ url: `${base}/page/Second` });
+  const second = tabs.create({ url: `${base}/article` });
   await waitFor(() => !second.view.webContents.isLoading(), 'second tab');
   await waitState((s) => s.paused, 'paused in background', 5000).catch(() => {});
   check('switching tabs pauses reading when Settings says so', readAloud.state().paused && readAloud.state().tabId === page.id);
@@ -243,9 +250,8 @@ async function main() {
   tabs.close(page.id);
   await waitState((s) => !s.active, 'stopped on close');
   check('closing the tab stops reading', !readAloud.active);
-  ctx.actions.readAloud();
-  await waitState((s) => s.active, 'shortcut action');
-  check('Ctrl+Shift+U reads the page in use', readAloud.state().tabId === second.id);
+  const shortcut = await reading(() => ctx.actions.readAloud());
+  check('Ctrl+Shift+U reads the page in use', shortcut.tabId === second.id);
   ctx.actions.readAloud();
   check('...and pressed again pauses it', readAloud.state().paused);
   readAloud.stop();
