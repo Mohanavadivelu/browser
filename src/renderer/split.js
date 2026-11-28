@@ -221,9 +221,9 @@ function endDrag() {
   api.split.drag(false);
   draw();
 }
+// Bringing this view in front of the pages can take the focus from it, and cancel the pointer it
+// was following: the drag goes on until the button is let go (or found up, above).
 document.addEventListener('pointerup', endDrag);
-document.addEventListener('pointercancel', endDrag);
-window.addEventListener('blur', endDrag);
 
 api.onSplitLayout((next) => {
   geometry = next;

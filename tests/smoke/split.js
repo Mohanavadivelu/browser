@@ -109,17 +109,27 @@ async function main() {
   await evalIn(frame, "document.getElementById('divider').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
   await waitFor(() => split().ratio === 0.5, 'even', 5000).catch(() => {});
   check('double-clicking the bar evens the widths', split().ratio === 0.5);
-  // The readout is read as the drag starts (a real pointer moving over the window without its
-  // button held ends a drag, as it should).
-  const readout = await evalIn(frame, "document.getElementById('divider').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 640 })), document.querySelector('.readout')?.textContent ?? ''");
-  await waitFor(() => host.splitPlace === 'top', 'frame in front', 5000).catch(() => {});
-  check('while the bar is dragged the frame comes in front of the pages', host.splitPlace === 'top' && await evalIn(frame, "document.body.classList.contains('dragging')"));
-  await evalIn(frame, "document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 420, buttons: 1 }))");
+  // The press and the first move are made in one step: when the frame comes in front, Chromium
+  // sends a pointer move of its own, and with no real button held that ends a drag (as a release
+  // outside the window should). Where the frame goes is noted as it moves.
+  const placed = [];
+  const place = host.placeSplitView.bind(host);
+  host.placeSplitView = (where) => { placed.push(where); place(where); };
+  const pressed = await evalIn(frame, `(() => {
+    document.getElementById('divider').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 640 }));
+    const dragging = document.body.classList.contains('dragging');
+    const readout = document.querySelector('.readout')?.textContent ?? '';
+    document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 420, buttons: 1 }));
+    return { dragging, readout };
+  })()`);
   await waitFor(() => split().ratio < 0.4, 'dragged', 5000).catch(() => {});
+  await waitFor(() => placed.includes('top'), 'frame in front', 5000).catch(() => {});
   const dragged = split().ratio;
+  check('while the bar is dragged the frame comes in front of the pages', pressed.dragging && placed.includes('top'), JSON.stringify(placed));
   await evalIn(frame, "document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 420 }))");
   await waitFor(() => host.splitPlace === 'bottom', 'frame behind', 5000).catch(() => {});
-  check('dragging the bar resizes the sides, showing the split as it goes', dragged > 0.3 && dragged < 0.4 && /^\d+ : \d+$/.test(readout), `${dragged} ${readout}`);
+  host.placeSplitView = place;
+  check('dragging the bar resizes the sides, showing the split as it goes', dragged > 0.3 && dragged < 0.4 && /^\d+ : \d+$/.test(pressed.readout), `${dragged} ${pressed.readout}`);
   check('...and the frame goes back behind the pages after', host.splitPlace === 'bottom');
   tabs.setSplitRatio(alpha.id, 0.5);
 
