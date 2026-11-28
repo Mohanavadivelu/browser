@@ -199,6 +199,11 @@ function startDrag(event) {
 // pointer goes; one width a frame is sent.
 document.addEventListener('pointermove', (event) => {
   if (!dragging) return;
+  // The button was let go somewhere this page didn't hear of: the drag is over.
+  if ((event.buttons & 1) === 0) {
+    endDrag();
+    return;
+  }
   const first = pending === null;
   pending = ratioAt(event.clientX);
   if (first) {

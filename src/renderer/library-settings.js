@@ -56,6 +56,7 @@ function renderSettings(settings) {
     sites.append(row);
   }
   $('folderPath').textContent = settings.recordingFolder;
+  renderSpeech(settings);
   $('spellcheck').checked = settings.spellcheck;
   $('darkPages').checked = settings.darkPages;
   $('darkSitesField').hidden = !settings.darkPages;
@@ -126,6 +127,126 @@ function restoredText(done) {
     done.history !== undefined && `${plural(done.history, 'visit')} added to history`,
   ].filter(Boolean);
   return `Restored ${said.join(', ')}.`;
+}
+
+// ---------- Read aloud ----------
+let speechSettings = null;
+let previewContext = null;
+let previewSource = null;
+const voiceGroups = ['American English', 'British English'];
+
+function speechModelText(model) {
+  const size = `${Math.round((model?.total ?? 0) / 1048576)} MB`;
+  if (!model) return '';
+  if (model.state === 'ready') return `Installed · ${size}`;
+  if (model.state === 'downloading') return `Downloading · ${Math.round(model.received / 1048576)} of ${size}`;
+  if (model.state === 'error') return `The download stopped: ${model.error}`;
+  return `Not downloaded yet · ${size}`;
+}
+
+function renderSpeechModel(model) {
+  if (!speechSettings) return;
+  speechSettings.speechModel = model;
+  const line = $('speechModelLine');
+  line.replaceChildren(element('span', `engine-badge ${model.state}`, speechModelText(model)));
+  const action = (label, onClick, className) => {
+    const node = button(label, async (event) => {
+      event.preventDefault();
+      renderSpeechModel(await onClick());
+    }, className);
+    line.append(node);
+  };
+  if (model.state === 'ready') action('Remove', () => api.settings.speechRemove(), 'link danger');
+  else if (model.state === 'downloading') action('Cancel', () => api.settings.speechCancel(), 'link');
+  else action(model.state === 'error' ? 'Try again' : 'Download', () => api.settings.speechDownload(), 'link');
+  $('speechModelProgress').hidden = model.state !== 'downloading';
+  $('speechModelBar').style.width = `${model.total ? Math.round((model.received / model.total) * 100) : 0}%`;
+  for (const play of document.querySelectorAll('#speechVoices .voice-play')) play.disabled = model.state !== 'ready';
+}
+
+async function previewVoice(id, name) {
+  const note = $('speechPreviewNote');
+  note.hidden = false;
+  note.textContent = `Preparing ${name}…`;
+  const result = await api.settings.speechPreview(id);
+  if (!result.ok) {
+    note.textContent = result.reason === 'missing' ? 'Download the natural voices first to hear them.' : `${name} could not be played${result.message ? `: ${result.message}` : '.'}`;
+    return;
+  }
+  previewContext ??= new AudioContext();
+  previewSource?.stop();
+  const buffer = previewContext.createBuffer(1, result.samples.length, result.sampleRate);
+  buffer.copyToChannel(result.samples, 0);
+  previewSource = previewContext.createBufferSource();
+  previewSource.buffer = buffer;
+  previewSource.connect(previewContext.destination);
+  previewSource.start();
+  note.textContent = `Playing ${name}.`;
+  previewSource.onended = () => { note.hidden = true; };
+}
+
+function renderSpeech(settings) {
+  speechSettings = settings;
+  $('speechNatural').checked = settings.speechEngine === 'natural';
+  $('speechWindows').checked = settings.speechEngine === 'windows';
+  fillSelect($('speechSpeed'), settings.speechSpeeds.map((speed) => ({
+    key: String(speed), label: `${Number.isInteger(speed) ? speed.toFixed(1) : speed}×${speed === 1 ? ' (normal)' : ''}`,
+  })), String(settings.speechSpeed));
+  $('speechHighlight').checked = settings.speechHighlight;
+  $('speechBackground').checked = settings.speechBackground;
+  const groups = $('speechVoices');
+  groups.replaceChildren();
+  for (const accent of voiceGroups) {
+    groups.append(element('span', 'voice-accent', accent));
+    const grid = element('div', 'voice-grid');
+    for (const voice of settings.speechVoices.filter((v) => v.accent === accent)) {
+      const card = element('div', `voice-card${voice.id === settings.speechVoice ? ' chosen' : ''}`);
+      card.dataset.voice = voice.id;
+      const play = button('▶', () => previewVoice(voice.id, voice.name), 'voice-play');
+      play.setAttribute('aria-label', `Hear ${voice.name}`);
+      const pick = button('', () => saveSetting({ speechVoice: voice.id, speechEngine: 'natural' }), 'voice-pick');
+      pick.setAttribute('aria-pressed', String(voice.id === settings.speechVoice));
+      pick.append(element('span', 'voice-name', voice.name), element('span', 'voice-meta', `${voice.gender} · ${voice.grade}`));
+      card.append(play, pick);
+      grid.append(card);
+    }
+    groups.append(grid);
+  }
+  const words = $('speechWords');
+  words.replaceChildren();
+  if (!settings.speechPronunciations.length) words.append(element('p', 'empty', 'None yet.'));
+  settings.speechPronunciations.forEach((entry, index) => {
+    const row = element('div', 'row');
+    row.dataset.word = entry.word;
+    const main = element('div', 'main');
+    main.append(element('div', 'name', `${entry.word}  →  ${entry.say}`));
+    const actions = element('div', 'actions');
+    actions.append(button('Remove', () => saveSetting({ speechPronunciations: settings.speechPronunciations.filter((_e, i) => i !== index) })));
+    row.append(main, actions);
+    words.append(row);
+  });
+  renderSpeechModel(settings.speechModel ?? { state: 'missing', received: 0, total: 0 });
+}
+
+function bindSpeech() {
+  for (const id of ['speechNatural', 'speechWindows']) {
+    $(id).addEventListener('change', () => { if ($(id).checked) saveSetting({ speechEngine: $(id).value }); });
+  }
+  $('speechSpeed').addEventListener('change', () => saveSetting({ speechSpeed: Number($('speechSpeed').value) }));
+  $('speechHighlight').addEventListener('change', () => saveSetting({ speechHighlight: $('speechHighlight').checked }));
+  $('speechBackground').addEventListener('change', () => saveSetting({ speechBackground: $('speechBackground').checked }));
+  $('speechWordForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const word = $('speechWord').value.trim();
+    const say = $('speechSay').value.trim();
+    if (!word || !say || !speechSettings) return;
+    const rest = speechSettings.speechPronunciations.filter((entry) => entry.word.toLowerCase() !== word.toLowerCase());
+    saveSetting({ speechPronunciations: [...rest, { word, say }] });
+    $('speechWord').value = '';
+    $('speechSay').value = '';
+    $('speechWord').focus();
+  });
+  api.onSpeechModel((model) => renderSpeechModel(model));
 }
 
 function bindBackup() {
@@ -217,4 +338,5 @@ function bindSettings() {
   $('spellcheck').addEventListener('change', () => saveSetting({ spellcheck: $('spellcheck').checked }));
   $('darkPages').addEventListener('change', () => saveSetting({ darkPages: $('darkPages').checked }));
   bindBackup();
+  bindSpeech();
 }

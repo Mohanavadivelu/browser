@@ -109,13 +109,14 @@ async function main() {
   await evalIn(frame, "document.getElementById('divider').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
   await waitFor(() => split().ratio === 0.5, 'even', 5000).catch(() => {});
   check('double-clicking the bar evens the widths', split().ratio === 0.5);
-  await evalIn(frame, "document.getElementById('divider').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 640 }))");
+  // The readout is read as the drag starts (a real pointer moving over the window without its
+  // button held ends a drag, as it should).
+  const readout = await evalIn(frame, "document.getElementById('divider').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 640 })), document.querySelector('.readout')?.textContent ?? ''");
   await waitFor(() => host.splitPlace === 'top', 'frame in front', 5000).catch(() => {});
   check('while the bar is dragged the frame comes in front of the pages', host.splitPlace === 'top' && await evalIn(frame, "document.body.classList.contains('dragging')"));
-  await evalIn(frame, "document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 420 }))");
+  await evalIn(frame, "document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 420, buttons: 1 }))");
   await waitFor(() => split().ratio < 0.4, 'dragged', 5000).catch(() => {});
   const dragged = split().ratio;
-  const readout = await evalIn(frame, "document.querySelector('.readout')?.textContent ?? ''");
   await evalIn(frame, "document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 420 }))");
   await waitFor(() => host.splitPlace === 'bottom', 'frame behind', 5000).catch(() => {});
   check('dragging the bar resizes the sides, showing the split as it goes', dragged > 0.3 && dragged < 0.4 && /^\d+ : \d+$/.test(readout), `${dragged} ${readout}`);

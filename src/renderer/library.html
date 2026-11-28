@@ -155,6 +155,48 @@
         </div>
       </div>
 
+      <div class="group" id="speechGroup">
+        <h3>Read aloud</h3>
+        <div class="speech-engines" role="radiogroup" aria-label="Voices">
+          <label class="engine-card" for="speechNatural">
+            <input id="speechNatural" type="radio" name="speechEngine" value="natural">
+            <span class="engine-text">
+              <strong>Natural voices, on this computer</strong>
+              <small>English voices from Kokoro (Apache 2.0). Nothing you read leaves the computer.</small>
+              <span id="speechModelLine" class="engine-status"></span>
+              <span id="speechModelProgress" class="engine-progress" hidden><span id="speechModelBar"></span></span>
+            </span>
+          </label>
+          <label class="engine-card" for="speechWindows">
+            <input id="speechWindows" type="radio" name="speechEngine" value="windows">
+            <span class="engine-text">
+              <strong>Windows voices</strong>
+              <small>No download, and quicker to start. They sound less natural.</small>
+            </span>
+          </label>
+        </div>
+        <label class="field">
+          <span>Speed</span>
+          <select id="speechSpeed"></select>
+        </label>
+        <label class="check"><input id="speechHighlight" type="checkbox"> Highlight the sentence being read (in reading mode)</label>
+        <label class="check"><input id="speechBackground" type="checkbox"> Keep reading when I switch to another tab</label>
+        <div class="field">
+          <span>Voice (press ▶ to hear it)</span>
+          <div id="speechVoices" class="voice-groups"></div>
+          <p id="speechPreviewNote" class="note" role="status" hidden></p>
+        </div>
+        <div class="field">
+          <span>Pronunciations: whole words, any case. Write how a word sounds (Koh-koh-roh), or its phonemes between slashes.</span>
+          <div id="speechWords" class="list"></div>
+          <form id="speechWordForm" class="inline word-form">
+            <input id="speechWord" type="text" maxlength="60" placeholder="Word" aria-label="Word" spellcheck="false">
+            <input id="speechSay" type="text" maxlength="120" placeholder="Say it as" aria-label="Say it as" spellcheck="false">
+            <button type="submit">Add</button>
+          </form>
+        </div>
+      </div>
+
       <div class="group">
         <h3>Privacy</h3>
         <label class="check"><input id="historyEnabled" type="checkbox"> Keep browsing history (off by default; never saved from private tabs)</label>

@@ -77,6 +77,13 @@ function buildContextMenuTemplate(params, actions) {
   } else if (params.selectionText?.trim()) {
     const text = params.selectionText.trim();
     const short = text.length > MAX_LABEL_TEXT ? `${text.slice(0, MAX_LABEL_TEXT)}…` : text;
+    if (actions.readAloud) {
+      items.push(
+        { label: 'Read selection aloud', click: () => actions.readAloud('selection') },
+        { label: 'Read the page from here', click: () => actions.readAloud('here') },
+      );
+      separator();
+    }
     items.push(
       { label: 'Copy', click: () => actions.edit('copy') },
       { label: `Search ${engineFor(actions.searchEngine?.()).name} for “${short}”`, click: () => actions.searchFor(text) },

@@ -35,6 +35,20 @@ contextBridge.exposeInMainWorld('browserApi', {
     swapSplit: (id) => invoke('tabs:split-swap', id),
     closeSplit: (id) => invoke('tabs:close-split', id),
   },
+  // Read aloud: the player's controls, and the address bar's button.
+  speech: {
+    state: () => invoke('speech:state'),
+    toggle: () => invoke('speech:toggle'),
+    next: () => invoke('speech:next'),
+    previous: () => invoke('speech:previous'),
+    stop: () => invoke('speech:stop'),
+    ended: (seq) => invoke('speech:ended', seq),
+    failed: (seq, message) => invoke('speech:failed', seq, String(message ?? '').slice(0, 300)),
+    menu: (which, x, y) => invoke('speech:menu', which, Math.max(0, Math.round(x) || 0), Math.max(0, Math.round(y) || 0)),
+    read: (mode) => (mode ? invoke('speech:read', mode) : invoke('speech:read')),
+    intro: (choice) => invoke('speech:intro', choice),
+    cancelDownload: () => invoke('speech:cancel-download'),
+  },
   // A split tab's frame.
   split: {
     state: () => invoke('split:state'),
@@ -100,6 +114,11 @@ contextBridge.exposeInMainWorld('browserApi', {
     backupOpen: () => invoke('settings:backup-open'),
     backupRestore: (parts) => invoke('settings:backup-restore', parts),
     backupCancel: () => invoke('settings:backup-cancel'),
+    speechStatus: () => invoke('settings:speech-status'),
+    speechDownload: () => invoke('settings:speech-download'),
+    speechCancel: () => invoke('settings:speech-cancel'),
+    speechRemove: () => invoke('settings:speech-remove'),
+    speechPreview: (voice) => invoke('settings:speech-preview', voice),
   },
   history: {
     list: (query) => (query ? invoke('history:list', query) : invoke('history:list')),
@@ -193,4 +212,10 @@ contextBridge.exposeInMainWorld('browserApi', {
   onBookmarkReveal: (callback) => subscribe('bookmarks:reveal', callback),
   onSplitLayout: (callback) => subscribe('split:layout', callback),
   onSplitState: (callback) => subscribe('split:state', callback),
+  onSpeechState: (callback) => subscribe('speech:state', callback),
+  onSpeechPlay: (callback) => subscribe('speech:play', callback),
+  onSpeechPause: (callback) => subscribe('speech:pause', callback),
+  onSpeechResume: (callback) => subscribe('speech:resume', callback),
+  onSpeechStop: (callback) => subscribe('speech:stop', callback),
+  onSpeechModel: (callback) => subscribe('settings:speech-changed', callback),
 });

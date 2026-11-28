@@ -10,7 +10,8 @@ const { publicQualities } = require('./recording/quality');
 const { suggest } = require('./suggestions');
 const { mediaUrl } = require('./recording/media-server');
 const bookmarkList = require('./bookmarks');
-const { STOP_AFTER_CHOICES, DOWNLOADS_AT_ONCE_CHOICES, CONNECTIONS_CHOICES, MEMORY_SAVER_CHOICES } = require('./storage/settings');
+const { STOP_AFTER_CHOICES, DOWNLOADS_AT_ONCE_CHOICES, CONNECTIONS_CHOICES, MEMORY_SAVER_CHOICES, SPEECH_SPEEDS } = require('./storage/settings');
+const { PREVIEW, isVoice } = require('./speech/voices');
 const { hostOf } = require('./blocker');
 const { checkLinks } = require('./link-check');
 const { siteCookies, storageUsage, clearSiteData } = require('./site-info');
@@ -35,6 +36,8 @@ const TOOLBAR_AND_LIBRARY = ['toolbar', 'library'];
 // The frame of a split tab (its headers and the bar between the sides): it acts only on the
 // split on screen.
 const SPLIT = ['split'];
+// The read aloud player: its controls only.
+const PLAYER = ['player'];
 
 // The recording indicator only needs the recording's state, not the tabs, addresses and bookmarks.
 const indicatorState = (state) => ({ recording: state.recording });
@@ -49,12 +52,14 @@ function registerIpcHandlers(ipc, ctx) {
     videoFinder, openDownload, saveMedia, clipboard, whenDone, defaultDownloadDir, downloadFolders, fetchIn,
     permissionLog, certificates, cookieClock, regularSession, blockingActiveFor, toggleReader,
     darkPages, applyPageSettings, openPinned, splitSides,
+    readAloud, speechStore, speechState, speech, speechVoices,
   } = ctx;
   const {
     none, tabId, entryId, tabMove, text, optionalText, twoTexts, textAndIndex, trimRange, bool, pixels, suggestQuery,
     bookmarkPatch, bookmarkMove, bookmarkId, bookmarkAction, idList, urlList, starSave, settingsPatch, findQuery, tabOptions, chunk,
     entryIdAndBool, listIndex, longText, addLinks, entryAndTarget, entryIdAndText, clearRange, clearRequest,
     tabIdAndBool, groupId, tabAndGroup, groupPatch, timeRange, backupParts, tabSplit, splitSide, splitMenu, ratio,
+    seq, seqAndText, speechMenu, speechIntro, speechRead, voiceId,
   } = validators;
 
   const settingsPayload = () => ({
@@ -68,6 +73,9 @@ function registerIpcHandlers(ipc, ctx) {
     downloadsAtOnceChoices: DOWNLOADS_AT_ONCE_CHOICES,
     connectionsChoices: CONNECTIONS_CHOICES,
     memorySaverChoices: MEMORY_SAVER_CHOICES,
+    speechSpeeds: SPEECH_SPEEDS,
+    speechVoices: speechVoices ?? [],
+    speechModel: speechStore?.status() ?? null,
   });
 
   // Tabs and navigation
@@ -92,6 +100,41 @@ function registerIpcHandlers(ipc, ctx) {
   ipc.handle('tabs:unsplit', TOOLBAR, tabId, (_e, id) => tabs.unsplit(id));
   ipc.handle('tabs:split-swap', TOOLBAR, tabId, (_e, id) => tabs.swapSplit(id));
   ipc.handle('tabs:close-split', TOOLBAR, tabId, (_e, id) => tabs.closeSplit(id));
+  // Read aloud. The player view: its controls, and which sentence finished.
+  ipc.handle('speech:state', PLAYER, none, () => speechState());
+  ipc.handle('speech:toggle', PLAYER, none, () => readAloud.toggle());
+  ipc.handle('speech:next', PLAYER, none, () => readAloud.next());
+  ipc.handle('speech:previous', PLAYER, none, () => readAloud.previous());
+  ipc.handle('speech:stop', PLAYER, none, () => readAloud.stop());
+  ipc.handle('speech:ended', PLAYER, seq, (_e, number) => readAloud.ended(number));
+  ipc.handle('speech:failed', PLAYER, seqAndText, (_e, number, message) => readAloud.failed(number, message));
+  ipc.handle('speech:menu', PLAYER, speechMenu, (_e, which, x, y) => actions.speechMenu(which, x, y));
+  // The address bar's button and its first-use panel.
+  ipc.handle('speech:read', TOOLBAR, speechRead, (_e, mode = 'page') => actions.readAloud(mode));
+  ipc.handle('speech:intro', TOOLBAR, speechIntro, (_e, choice) => actions.speechIntro(choice));
+  ipc.handle('speech:cancel-download', TOOLBAR, none, () => speechStore.cancel());
+  // Settings > Read aloud.
+  ipc.handle('settings:speech-status', LIBRARY, none, () => speechStore.status());
+  ipc.handle('settings:speech-download', LIBRARY, none, () => { speechStore.start(); return speechStore.status(); });
+  ipc.handle('settings:speech-cancel', LIBRARY, none, () => { speechStore.cancel(); return speechStore.status(); });
+  ipc.handle('settings:speech-remove', LIBRARY, none, () => {
+    readAloud.settingsChanged();
+    speech.release();
+    speechStore.remove();
+    return speechStore.status();
+  });
+  // A voice's sample, played by the Settings page.
+  ipc.handle('settings:speech-preview', LIBRARY, voiceId, async (_e, id) => {
+    if (!isVoice(id)) return { ok: false, reason: 'voice' };
+    if (!speechStore.ready) return { ok: false, reason: 'missing' };
+    try {
+      const audio = await speech.speak(PREVIEW, { voice: id, speed: settings.data.speechSpeed, pronunciations: [] });
+      return { ok: true, samples: audio.samples, sampleRate: audio.sampleRate };
+    } catch (error) {
+      return { ok: false, reason: 'engine', message: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
   // The split's frame: the split on screen only.
   const shownSplit = () => (tabs.activeId !== null ? tabs.splitOf(tabs.activeId) : null);
   ipc.handle('split:state', SPLIT, none, () => ({ geometry: host.splitGeometry ?? null, sides: splitSides() }));
@@ -154,6 +197,7 @@ function registerIpcHandlers(ipc, ctx) {
     // A higher limit lets waiting downloads start.
     if (patch.downloadsAtOnce !== undefined) downloads.pump();
     if (patch.spellcheck !== undefined || patch.darkPages !== undefined) applyPageSettings();
+    if (['speechVoice', 'speechSpeed', 'speechEngine', 'speechPronunciations'].some((key) => patch[key] !== undefined)) readAloud.settingsChanged();
     pushState();
     return settingsPayload();
   });

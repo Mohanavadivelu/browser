@@ -1,7 +1,7 @@
 {
   "name": "simple-browser",
   "productName": "Simple Browser",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "A simple, sandboxed Windows browser with full-screen mode and consent-based page recording.",
   "main": "src/main/main.js",
   "private": true,
@@ -24,7 +24,18 @@
     },
     "files": [
       "src/**/*",
-      "package.json"
+      "package.json",
+      "!src/main/speech/data/README.md",
+      "!node_modules/onnxruntime-node/bin/napi-v6/darwin${/*}",
+      "!node_modules/onnxruntime-node/bin/napi-v6/linux${/*}",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64${/*}",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/x64/{DirectML.dll,dxcompiler.dll,dxil.dll}",
+      "!node_modules/onnxruntime-node/script${/*}",
+      "!node_modules/adm-zip${/*}",
+      "!node_modules/global-agent${/*}"
+    ],
+    "asarUnpack": [
+      "node_modules/onnxruntime-node/bin/napi-v6/win32/x64/*"
     ],
     "win": {
       "icon": "build/icon.ico",
@@ -71,6 +82,7 @@
   "dependencies": {
     "@ghostery/adblocker": "2.20.3",
     "@mozilla/readability": "0.6.0",
-    "electron-updater": "6.8.11"
+    "electron-updater": "6.8.11",
+    "onnxruntime-node": "1.23.2"
   }
 }

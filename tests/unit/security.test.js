@@ -207,7 +207,11 @@ test('each of the browser pages can call only the channels it needs', () => {
   const channels = [...ipcMain.handlers.keys()];
   const allowed = (role) => channels.filter((channel) => !refused(role, channel)).sort();
 
-  assert.equal(channels.length, 124);
+  assert.equal(channels.length, 140);
+  // The read aloud player has its controls and nothing else; web text reaches no speech channel.
+  assert.deepEqual(allowed('player'), ['speech:ended', 'speech:failed', 'speech:menu', 'speech:next', 'speech:previous', 'speech:state', 'speech:stop', 'speech:toggle']);
+  assert.deepEqual(allowed('toolbar').filter((channel) => channel.startsWith('speech:')), ['speech:cancel-download', 'speech:intro', 'speech:read']);
+  assert.ok(!allowed('library').some((channel) => channel.startsWith('speech:')));
   // A split tab's frame can only resize, even, focus and open the menu of the split on screen.
   assert.deepEqual(allowed('split'), ['split:drag', 'split:even', 'split:focus', 'split:menu', 'split:ratio', 'split:state']);
   assert.ok(!allowed('toolbar').some((channel) => channel.startsWith('split:')));
@@ -232,7 +236,7 @@ test('each of the browser pages can call only the channels it needs', () => {
   assert.deepEqual(allowed('toolbar').filter((channel) => channel.startsWith('blocker:')), ['blocker:details', 'blocker:open-settings', 'blocker:toggle-site']);
   // Every channel is open to exactly the pages listed, and to at least one of them.
   for (const channel of channels) {
-    assert.ok(['toolbar', 'indicator', 'find', 'library', 'split'].some((role) => !refused(role, channel)), channel);
+    assert.ok(['toolbar', 'indicator', 'find', 'library', 'split', 'player'].some((role) => !refused(role, channel)), channel);
   }
 });
 

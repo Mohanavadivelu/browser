@@ -13,6 +13,8 @@ const NORMAL_CHROME_HEIGHT = TAB_BAR_HEIGHT + TOOLBAR_HEIGHT + BOOKMARKS_HEIGHT;
 const HOTZONE_HEIGHT = 6;
 const INDICATOR_SIZE = { width: 320, height: 34, margin: 8 };
 const FIND_SIZE = { width: 380, height: 46 };
+// The read aloud player: a bar at the bottom of the window (with room for its shadow).
+const PLAYER_SIZE = { width: 780, height: 80, margin: 10 };
 const BACKGROUND = '#1a1b1e';
 
 function lockDown(contents) {
@@ -26,7 +28,7 @@ class BrowserWindow extends EventEmitter {
     super();
     this.mode = {
       fullscreen: false, htmlFullscreen: false, revealed: false, recording: false, findOpen: false, suggestionsHeight: 0,
-      bookmarksBar: true,
+      bookmarksBar: true, playerOpen: false,
     };
     this.contentViews = new Set();
     this.enteredFullscreenForHtml = false;
@@ -53,7 +55,8 @@ class BrowserWindow extends EventEmitter {
     this.ui = new WebContentsView({ webPreferences: uiPreferences(preloadPath) });
     this.indicator = new WebContentsView({ webPreferences: uiPreferences(preloadPath) });
     this.find = new WebContentsView({ webPreferences: uiPreferences(preloadPath) });
-    this.overlays = [this.ui, this.indicator, this.find];
+    this.player = new WebContentsView({ webPreferences: uiPreferences(preloadPath) });
+    this.overlays = [this.ui, this.indicator, this.find, this.player];
     for (const view of this.overlays) {
       view.setBackgroundColor('#00000000');
       lockDown(view.webContents);
@@ -61,6 +64,7 @@ class BrowserWindow extends EventEmitter {
     }
     this.indicator.setVisible(false);
     this.find.setVisible(false);
+    this.player.setVisible(false);
 
     // A split tab's frame: each side's header, the outline of the side in use and the bar
     // between them. It lies behind the two pages, showing in the space around them, and comes
@@ -75,6 +79,7 @@ class BrowserWindow extends EventEmitter {
     this.ui.webContents.loadURL(appUrl('index.html'));
     this.indicator.webContents.loadURL(appUrl('indicator.html'));
     this.find.webContents.loadURL(appUrl('find.html'));
+    this.player.webContents.loadURL(appUrl('player.html'));
 
     this.win.on('resize', () => this.layout());
     // A minimized window reports no size; lay the views out again as soon as it is back.
@@ -94,6 +99,13 @@ class BrowserWindow extends EventEmitter {
   // The split shown ({ left, right, ratio, focused }), or null.
   setSplit(split) {
     this.split = split;
+    this.layout();
+  }
+
+  // The read aloud player shows while something is being read.
+  setPlayer(open) {
+    if (this.mode.playerOpen === open) return;
+    this.mode.playerOpen = open;
     this.layout();
   }
 
@@ -271,6 +283,21 @@ class BrowserWindow extends EventEmitter {
       });
       this.win.contentView.addChildView(this.indicator);
       overlayRight = indicatorX - 8;
+    }
+
+    // The read aloud player sits at the bottom of the window, over the page (not over a video in
+    // its own full screen).
+    const showPlayer = this.mode.playerOpen && !htmlFullscreen;
+    this.player.setVisible(showPlayer);
+    if (showPlayer) {
+      const playerWidth = Math.min(PLAYER_SIZE.width, width - 2 * PLAYER_SIZE.margin);
+      this.player.setBounds({
+        x: Math.round((width - playerWidth) / 2),
+        y: Math.max(top, height - PLAYER_SIZE.height - PLAYER_SIZE.margin),
+        width: playerWidth,
+        height: PLAYER_SIZE.height,
+      });
+      this.win.contentView.addChildView(this.player);
     }
 
     // The find bar floats at the top right of the page, beside the REC indicator if it is showing.

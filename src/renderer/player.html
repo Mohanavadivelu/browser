@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; media-src 'self'">
+  <title>Read aloud</title>
+  <link rel="stylesheet" href="player.css">
+</head>
+<body>
+  <div class="bar" role="region" aria-label="Read aloud">
+    <button id="previous" type="button" aria-label="Previous sentence" title="Previous sentence">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="stroke" d="M7 5v14"></path><path d="M19 6l-9 6 9 6z"></path></svg>
+    </button>
+    <button id="toggle" type="button" class="main" aria-label="Pause" title="Pause (Ctrl+Shift+U)">
+      <svg id="pauseIcon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect></svg>
+      <svg id="playIcon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 4l14 8-14 8z"></path></svg>
+    </button>
+    <button id="next" type="button" aria-label="Next sentence" title="Next sentence">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="stroke" d="M17 5v14"></path><path d="M5 6l9 6-9 6z"></path></svg>
+    </button>
+    <div class="info">
+      <div class="line">
+        <span id="title" class="title"></span>
+        <span id="where" class="where" aria-live="polite"></span>
+      </div>
+      <div class="progress" aria-hidden="true"><span id="done"></span></div>
+    </div>
+    <button id="speed" type="button" class="chip" aria-haspopup="menu"></button>
+    <button id="voice" type="button" class="chip voice" aria-haspopup="menu"><span id="voiceBadge" class="badge"></span><span id="voiceName"></span></button>
+    <button id="stop" type="button" aria-label="Stop reading" title="Stop reading">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="stroke" d="M6 6l12 12M18 6L6 18"></path></svg>
+    </button>
+  </div>
+  <script src="player.js"></script>
+</body>
+</html>

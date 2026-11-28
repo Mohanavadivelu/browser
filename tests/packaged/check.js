@@ -83,6 +83,13 @@ async function main() {
   const recordings = path.join(profile, 'recordings');
   // blockTrackers off: the check must not download the filter lists.
   fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({ blockTrackers: false, checkForUpdates: false, recordingFolder: recordings }));
+  // Read aloud's natural voices, when this computer has them (not downloaded here): the profile
+  // points at them, so the packaged engine can be heard working.
+  const voices = speechModel();
+  if (voices) {
+    fs.mkdirSync(path.join(profile, 'speech'), { recursive: true });
+    fs.symlinkSync(voices, path.join(profile, 'speech', 'kokoro-v1.0'), 'junction');
+  }
   // Windows covered by others (or in the background) are not drawn; the screenshot and the
   // recording need this one drawn, whatever else is open on the desktop.
   const app = spawn(exe, [`--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, '--disable-features=CalculateNativeWinOcclusion',
@@ -110,13 +117,45 @@ async function main() {
     check('the bookmarks page loads', /No bookmarks yet/.test(bookmarks), String(bookmarks).slice(0, 80));
     const refused = String(await evaluate(library, "window.browserApi.recording.requestStart().then(() => 'allowed', (e) => e.message)"));
     check('a browser page cannot call what it is not allowed', /from the library page/.test(refused));
+    await checkSpeech(library, Boolean(voices));
     await checkRecording(toolbar, recordings, profile);
   } finally {
     // The portable .exe unpacks and starts the app as a child: stop the whole process tree.
     if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' });
     else app.kill();
     await sleep(1500);
+    // The link to the voices goes (only the link: the files it points at stay).
+    if (voices) fs.unlinkSync(path.join(profile, 'speech', 'kokoro-v1.0'));
   }
+}
+
+// The Kokoro files, if they are on this computer (SB_SPEECH_MODEL, or the TTS app's own copy).
+function speechModel() {
+  const dir = process.env.SB_SPEECH_MODEL ?? 'd:/new-github-workspace/text-to-speech-app/models/onnx';
+  const { kokoroFiles } = require('../../src/main/speech/model-store');
+  const complete = kokoroFiles().every((file) => {
+    try {
+      return fs.statSync(path.join(dir, ...file.name.split('/'))).size === file.size;
+    } catch {
+      return false;
+    }
+  });
+  return complete ? path.resolve(dir) : null;
+}
+
+// Read aloud: ONNX Runtime's CPU files are unpacked beside app.asar (a native module can't load
+// from inside it), without the GPU ones; and, with the voices here, the packaged engine speaks.
+async function checkSpeech(library, haveVoices) {
+  const native = path.join(path.dirname(exe), 'resources', 'app.asar.unpacked', 'node_modules', 'onnxruntime-node', 'bin', 'napi-v6', 'win32', 'x64');
+  const has = (name) => fs.existsSync(path.join(native, name));
+  check('the speech engine is unpacked beside app.asar, without the GPU files',
+    has('onnxruntime.dll') && has('onnxruntime_binding.node') && !has('DirectML.dll') && !has('dxcompiler.dll'), native);
+  if (!haveVoices) {
+    console.log('SKIP  the natural voices are not on this computer, so the packaged engine is not heard');
+    return;
+  }
+  const preview = await evaluate(library, "window.browserApi.settings.speechPreview('af_heart').then((r) => ({ ok: r.ok, n: r.samples ? r.samples.length : 0, why: r.message || r.reason || '' }))");
+  check('the packaged speech engine reads a sentence with a natural voice', preview?.ok && preview.n > 24000, JSON.stringify(preview));
 }
 
 // A page that keeps moving: tab capture only sends a frame when the page changes.

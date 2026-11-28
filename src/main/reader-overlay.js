@@ -58,6 +58,7 @@
     .sbr-content a { color: #2a62c9; }
     .sbr-dark .sbr-content a { color: #8ab4ff; }
     .sbr-content blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid rgba(127, 127, 127, .4); opacity: .9; }
+    ::highlight(sb-reading) { background-color: #fde7a6; color: #1f1b16; }
     @media print {
       .sbr-page { position: static; overflow: visible; background: #fff !important; color: #000 !important; }
       .sbr-bar { display: none; }
@@ -131,9 +132,14 @@
     }
   };
   window.addEventListener('keydown', onKey, true);
+  // Read aloud finds the article's paragraphs here, and marks the sentence it is reading.
   reader.overlay = {
+    body,
+    page,
     close() {
       window.removeEventListener('keydown', onKey, true);
+      if (typeof CSS !== 'undefined' && CSS.highlights) CSS.highlights.delete('sb-reading');
+      reader.speech = null;
       host.remove();
       printStyle.remove();
       document.documentElement.style.overflow = overflow;

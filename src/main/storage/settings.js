@@ -7,6 +7,11 @@ const { QUALITY, DEFAULT_QUALITY } = require('../recording/quality');
 
 const { sanitizeTree, find } = require('../bookmarks');
 const { sanitizeSplits } = require('../split-view');
+const { isVoice, DEFAULT_VOICE } = require('../speech/voices');
+const { sanitizePronunciations } = require('../speech/speech-text');
+// Read aloud: natural voices (on this computer) or Windows voices, and the speeds offered.
+const SPEECH_ENGINES = Object.freeze(['natural', 'windows']);
+const SPEECH_SPEEDS = Object.freeze([0.6, 0.8, 1, 1.1, 1.25, 1.5, 1.75, 2]);
 const MAX_ZOOM_SITES = 500;
 const MAX_SESSION_TABS = 50;
 const ZOOM_RANGE = [0.25, 5];
@@ -17,6 +22,7 @@ const EDITABLE_KEYS = Object.freeze([
   'checkForUpdates', 'recordingStopAfter', 'recordingMicrophone', 'showBookmarksBar', 'downloadsAtOnce', 'resumeDownloads',
   'connectionsPerFile', 'speedLimitKBps', 'markOfTheWeb', 'downloadNightOnly', 'downloadNightFrom', 'downloadNightTo',
   'memorySaverMinutes', 'spellcheck', 'darkPages',
+  'speechEngine', 'speechVoice', 'speechSpeed', 'speechHighlight', 'speechBackground', 'speechPronunciations',
 ]);
 // Tab groups' colours (see tabs.js), and how long a tab may stay in the background before the
 // memory saver puts it to sleep (0: never).
@@ -143,6 +149,15 @@ function sanitizeSettings(raw) {
       ? [...new Set(source.newTabHidden.filter((url) => typeof url === 'string' && url.length <= 400 && isAllowedUrl(url)))].slice(-200)
       : [],
     memorySaverMinutes: MEMORY_SAVER_CHOICES.includes(source.memorySaverMinutes) ? source.memorySaverMinutes : DEFAULT_MEMORY_SAVER,
+    // Read aloud: which voices, which voice and how fast, marking the sentence, reading on in
+    // the background, pronunciations, and whether the first-use panel was answered.
+    speechEngine: SPEECH_ENGINES.includes(source.speechEngine) ? source.speechEngine : 'natural',
+    speechVoice: isVoice(source.speechVoice) ? source.speechVoice : DEFAULT_VOICE,
+    speechSpeed: SPEECH_SPEEDS.includes(source.speechSpeed) ? source.speechSpeed : 1,
+    speechHighlight: source.speechHighlight !== false,
+    speechBackground: source.speechBackground !== false,
+    speechPronunciations: sanitizePronunciations(source.speechPronunciations),
+    speechAsked: source.speechAsked === true,
   };
 }
 
@@ -200,5 +215,5 @@ class Settings {
 
 module.exports = {
   Settings, sanitizeSettings, pickEditable, EDITABLE_KEYS, STOP_AFTER_CHOICES, DOWNLOADS_AT_ONCE_CHOICES, CONNECTIONS_CHOICES,
-  GROUP_COLORS, MEMORY_SAVER_CHOICES,
+  GROUP_COLORS, MEMORY_SAVER_CHOICES, SPEECH_ENGINES, SPEECH_SPEEDS,
 };

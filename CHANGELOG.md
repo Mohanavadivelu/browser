@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.17.0
+
+Read aloud, with natural English voices that run on this computer.
+
+### New
+
+- **Read aloud**: the speaker in the address bar (or **Ctrl+Shift+U**) reads the page: its article as reading mode finds it, or the page's text when there is none. It reads a sentence at a time; press it again (it says *Reading*) to pause and resume. Right-click selected text for **Read selection aloud** or **Read the page from here**.
+- **The player** at the bottom of the window shows the sentence it is on and about how long is left, with previous and next sentence, pause, the speed (0.6× to 2×), the voice, and stop.
+- **Natural voices**: 24 English voices (16 American, 8 British) from the open Kokoro-82M model, run by the browser itself on the processor, so nothing you read is sent anywhere. They need a one-time download of 322 MB from Hugging Face, at a pinned version, each file checked against its SHA-256; a download that stops goes on from where it stopped. Until then (or if you prefer them) Windows' own voices read, and the first time a panel offers the download; reading switches to the natural voice at the next sentence when it finishes.
+- **In reading mode** the sentence being read is highlighted, and the article scrolls to keep it in view.
+- **Settings › Read aloud**: natural or Windows voices (with the download, its progress, and Remove), the speed, the voice (each one can be heard), highlighting, whether to keep reading when you switch tabs (on by default), and **pronunciations**: write how a word should sound, or its phonemes between slashes.
+- Reading stops when the tab closes or goes to another page. The engine runs in a process of its own at low priority, and closes after five minutes without use to free its memory.
+
 ## 0.16.0
 
 Split tabs: two pages side by side in one tab.

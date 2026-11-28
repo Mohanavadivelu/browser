@@ -3,7 +3,7 @@
 // The composition root: creates the window, sessions, tabs and services, wires them together,
 // and returns them (the smoke tests drive the app through what start() returns).
 const path = require('node:path');
-const { app, ipcMain, shell, dialog, Menu, clipboard, net, protocol, session, nativeTheme } = require('electron');
+const { app, ipcMain, shell, dialog, Menu, clipboard, net, protocol, session, nativeTheme, utilityProcess } = require('electron');
 const { BrowserWindow } = require('./window');
 const { TabManager } = require('./tabs');
 const { SessionManager, UI_PARTITION, REGULAR_PARTITION } = require('./sandbox/session-manager');
@@ -22,7 +22,7 @@ const { BookmarkIcons } = require('./bookmark-icons');
 const { createBookmarkActions } = require('./actions/bookmark-actions');
 const { createPageActions } = require('./actions/page-actions');
 const { UpdateService, updateMode, fetchLatestRelease, RELEASES } = require('./updates');
-const { Settings } = require('./storage/settings');
+const { Settings, SPEECH_SPEEDS } = require('./storage/settings');
 const { History } = require('./storage/history');
 const { DownloadManager } = require('./download-manager');
 const { VideoFinder } = require('./page-videos');
@@ -35,6 +35,10 @@ const { MemorySaver } = require('./memory-saver');
 const { ReaderWatch, toggleReader } = require('./reader');
 const { DarkPages } = require('./dark-pages');
 const { newTabTiles, hiddenFromHash, addHidden } = require('./new-tab');
+const { ModelStore } = require('./speech/model-store');
+const { SpeechService } = require('./speech/speech-service');
+const { ReadAloud } = require('./speech/read-aloud');
+const { VOICES, voiceById } = require('./speech/voices');
 const { ZoomController } = require('./zoom');
 const { createShortcutHandler } = require('./shortcuts');
 const { FullscreenIdle } = require('./fullscreen-idle');
@@ -118,6 +122,17 @@ async function start(options = {}) {
   const defaultDownloadDir = options.downloadDir ?? app.getPath('downloads');
   const downloadFolders = new Set([path.resolve(defaultDownloadDir).toLowerCase()]);
   const savedDownloads = downloads.load();
+  // Read aloud's natural voices: their files (downloaded when asked for) and the engine's process.
+  // Tests pass their own engine and files.
+  const speechDir = options.speechModelDir ?? path.join(userData, 'speech', 'kokoro-v1.0');
+  const speechStore = new ModelStore({ dir: speechDir, fetch: (url, init) => net.fetch(url, init), files: options.speechFiles });
+  const speech = options.speechEngine ?? new SpeechService({
+    modelDir: speechDir,
+    fork: (script) => utilityProcess.fork(script, [], { serviceName: 'Simple Browser speech', stdio: 'ignore' }),
+  });
+  // The first-use panel under the address bar's button (asked once).
+  let speechIntro = false;
+
   // For the site info panel and clearing browsing data.
   const permissionLog = new PermissionLog();
   const certificates = new CertificateLog();
@@ -158,11 +173,12 @@ async function start(options = {}) {
   // The browser's own pages, served before the window starts loading them.
   serveAppPages(session.fromPartition(UI_PARTITION), RENDERER_DIR);
   const host = new BrowserWindow({ preloadPath: PRELOAD_PATH });
-  const { win, ui, indicator, find } = host;
+  const { win, ui, indicator, find, player } = host;
   const getRecordingFolder = () => settings.data.recordingFolder ?? path.join(app.getPath('videos'), 'Simple Browser');
 
   let tabs;
   let idle;
+  let readAloud;
   const videoFinder = new VideoFinder({ onChange: (tabId) => { if (tabId === tabs.activeId) pushState(); } });
   // Whether the active tab's page has an article, for the reading mode button.
   const readerWatch = new ReaderWatch({ onChange: (tab) => { if (tab.id === tabs.activeId) pushState(); } });
@@ -202,6 +218,14 @@ async function start(options = {}) {
     videos: tabs.activeId ? videoFinder.list(tabs.activeId).length : 0,
     groups: tabs.groupsSnapshot(),
     splits: tabs.splitsSnapshot(),
+    speech: {
+      active: readAloud.active,
+      tabId: readAloud.tabId,
+      paused: readAloud.paused,
+      engine: settings.data.speechEngine,
+      model: speechStore.status(),
+      intro: speechIntro,
+    },
     update: { status: updates.state.status, version: updates.state.version },
     blocker: {
       enabled: settings.data.blockTrackers,
@@ -347,6 +371,62 @@ async function start(options = {}) {
   });
   idle = new FullscreenIdle({ host, tabs, idleMs: options.idleMs });
 
+  // ---------- Read aloud ----------
+  const playerSend = (channel, payload) => {
+    if (isLive(player.webContents)) player.webContents.send(channel, payload);
+  };
+  readAloud = new ReadAloud({
+    tabs,
+    settings,
+    engine: speech,
+    player: playerSend,
+    canUseNatural: () => settings.data.speechEngine === 'natural' && speechStore.ready,
+    notify: (text, kind) => notify(text, kind),
+  });
+  const speechState = () => ({
+    ...readAloud.state(),
+    voiceName: voiceById(readAloud.voice)?.name ?? '',
+    // Tests play sentences in silence, this many times faster (no sound device needed).
+    simulate: options.speechSimulate ?? 0,
+  });
+  readAloud.on('change', () => {
+    host.setPlayer(readAloud.active);
+    playerSend('speech:state', speechState());
+    pushState();
+  });
+  speechStore.on('change', (status) => {
+    pushState();
+    broadcastToLibrary('settings:speech-changed', status);
+  });
+  speechStore.on('ready', () => {
+    if (speechIntro) speechIntro = false;
+    notify('The natural voices are ready. Read aloud uses them from the next sentence.');
+    pushState();
+  });
+  // What stops reading: the tab closing, going to another page or crashing; going to another tab
+  // pauses it when Settings says so.
+  tabs.on('closed', (tab) => { if (tab.id === readAloud.tabId) readAloud.stop('closed'); });
+  tabs.on('navigated', (tab, _url, { inPage = false } = {}) => { if (!inPage && tab.id === readAloud.tabId) readAloud.stop('navigated'); });
+  tabs.on('crashed', (tab) => { if (tab.id === readAloud.tabId) readAloud.stop('crashed'); });
+  tabs.on('activated', (id) => {
+    if (readAloud.active && !settings.data.speechBackground && !tabs.isShown(readAloud.tabId) && id !== readAloud.tabId) readAloud.pause();
+  });
+  // Reads a tab aloud: the address bar's button and Ctrl+Shift+U start reading the page, or pause
+  // and resume it when it is already being read.
+  const readTab = (tab, mode = 'page') => {
+    if (!tab || tab.kind !== 'web') return;
+    if (mode === 'page' && readAloud.active && readAloud.tabId === tab.id) {
+      readAloud.toggle();
+      return;
+    }
+    readAloud.start(tab, mode).then((started) => {
+      if (started && settings.data.speechEngine === 'natural' && !speechStore.ready && !settings.data.speechAsked) {
+        speechIntro = true;
+        pushState();
+      }
+    });
+  };
+
   // Right-click menus: full menu in web pages, only edit commands in the browser's own text boxes.
   const edit = (contents) => (name) => { if (EDIT_COMMANDS.has(name)) contents[name](); };
   // A saved video or sound is marked as one on the Downloads page.
@@ -366,6 +446,7 @@ async function start(options = {}) {
       saveMedia: (url, kind) => saveMedia(contents, url, kind),
       copyImage: (x, y) => contents.copyImageAt(x, y),
       edit: edit(contents),
+      readAloud: (mode) => readTab(tab, mode),
       replaceMisspelling: (word) => contents.replaceMisspelling(word),
       addToDictionary: (word) => contents.session.addWordToSpellCheckerDictionary(word),
       searchFor: (text) => tabs.create({ url: engineFor(settings.data.searchEngine).url + encodeURIComponent(text), isPrivate: tab.isPrivate }),
@@ -515,6 +596,58 @@ async function start(options = {}) {
       else if (tabs.canSplit(tab)) tabs.split(tab.id, null);
       else notify(tab?.pinned ? 'Pinned tabs can’t be split.' : 'This page can’t be split.');
     },
+    readAloud: (mode = 'page') => readTab(tabs.active, mode),
+    // The first-use panel: download the natural voices, use Windows voices, or just hide it.
+    speechIntro: (choice) => {
+      speechIntro = false;
+      if (choice === 'download') {
+        speechIntro = true;
+        speechStore.start();
+      } else if (choice === 'windows') {
+        settings.update({ speechEngine: 'windows' });
+        readAloud.settingsChanged();
+      }
+      settings.update({ speechAsked: true });
+      pushState();
+    },
+    // The player's speed and voice menus.
+    speechMenu: (which, x, y) => {
+      const at = player.getBounds();
+      let template;
+      if (which === 'speed') {
+        template = SPEECH_SPEEDS.map((speed) => ({
+          label: `${Number.isInteger(speed) ? speed.toFixed(1) : speed}×${speed === 1 ? ' (normal)' : ''}`,
+          type: 'radio',
+          checked: speed === settings.data.speechSpeed,
+          click: () => readAloud.setSpeed(speed),
+        }));
+      } else {
+        const natural = settings.data.speechEngine === 'natural';
+        const voiceItem = (voice) => ({
+          label: `${voice.name} · ${voice.gender} · ${voice.grade}`,
+          type: 'radio',
+          checked: natural && voice.id === settings.data.speechVoice,
+          click: () => {
+            settings.update({ speechEngine: 'natural' });
+            readAloud.setVoice(voice.id);
+            if (!speechStore.ready) actions.speechIntro('download');
+          },
+        });
+        template = [
+          { label: speechStore.ready ? 'American English' : 'American English (natural voices: download first)', enabled: false },
+          ...VOICES.filter((voice) => !voice.british).map(voiceItem),
+          { type: 'separator' },
+          { label: 'British English', enabled: false },
+          ...VOICES.filter((voice) => voice.british).map(voiceItem),
+          { type: 'separator' },
+          {
+            label: 'Windows voice', type: 'radio', checked: !natural,
+            click: () => { settings.update({ speechEngine: 'windows' }); readAloud.settingsChanged(); },
+          },
+        ];
+      }
+      Menu.buildFromTemplate(template).popup({ window: win, x: at.x + x, y: at.y + y });
+    },
     splitMenu: (side, x, y) => {
       const split = tabs.activeId !== null ? tabs.splitOf(tabs.activeId) : null;
       if (!split) return;
@@ -531,7 +664,7 @@ async function start(options = {}) {
   };
 
   shortcutHandler = createShortcutHandler({ tabs, host, ui, actions });
-  for (const view of [ui, indicator, find, host.splitView]) trackInput(view.webContents);
+  for (const view of [ui, indicator, find, host.splitView, player]) trackInput(view.webContents);
 
   // ---------- IPC ----------
   // Which of the browser's own pages sent an IPC call, or null for anything else.
@@ -543,6 +676,7 @@ async function start(options = {}) {
     if (id === indicator.webContents.id) return 'indicator';
     if (id === find.webContents.id) return 'find';
     if (id === host.splitView.webContents.id) return 'split';
+    if (id === player.webContents.id) return 'player';
     if (tabs.internalContents().some((contents) => contents.id === id)) return 'library';
     return null;
   };
@@ -553,6 +687,7 @@ async function start(options = {}) {
     ui, find, actions, notify, pushState, buildState, getRecordingFolder, broadcastToLibrary, videoFinder, openDownload, saveMedia, clipboard,
     whenDone, defaultDownloadDir, downloadFolders, fetchIn, permissionLog, certificates, cookieClock, blockingActiveFor, toggleReader,
     darkPages, applyPageSettings, openPinned, splitSides,
+    readAloud, speechStore, speechState, speech, speechVoices: VOICES,
     regularSession: () => sessions.ensure(REGULAR_PARTITION),
     showMenu: () => showMainMenu(context),
   };
@@ -611,7 +746,9 @@ async function start(options = {}) {
     // closed window cannot keep calling in (the tests open several windows in one process).
     tabs.shutdown();
     // A sleeping tab has no page to close.
-    const pages = [ui, indicator, find, host.splitView, ...[...tabs.tabs.values()].map((tab) => tab.view).filter(Boolean)].map((view) => view.webContents);
+    readAloud.stop('closing');
+    if (typeof speech.release === 'function') speech.release();
+    const pages = [ui, indicator, find, host.splitView, player, ...[...tabs.tabs.values()].map((tab) => tab.view).filter(Boolean)].map((view) => view.webContents);
     for (const contents of pages) {
       if (contents && !contents.isDestroyed()) contents.close();
     }
@@ -646,7 +783,7 @@ async function start(options = {}) {
   return {
     app, host, tabs, recorder, settings, history, downloads, recordingsIndex, zoom,
     ui, indicator, find, win, idle, actions, saveSession, stopCapture, updates, bookmarkIcons, videoFinder, whenDone,
-    permissionLog, certificates, cookieClock, sessions, memorySaver, darkPages,
+    permissionLog, certificates, cookieClock, sessions, memorySaver, darkPages, readAloud, speechStore, speech, player,
   };
 }
 

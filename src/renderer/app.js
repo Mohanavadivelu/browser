@@ -16,6 +16,7 @@ function renderToolbar() {
   renderSecurity(tab);
   // Reading mode: offered when the page has an article.
   $('reader').hidden = !tab?.readerable;
+  renderSpeech(tab);
 
   const bookmarked = Boolean(tab && state.bookmarked);
   $('star').textContent = bookmarked ? '★' : '☆';

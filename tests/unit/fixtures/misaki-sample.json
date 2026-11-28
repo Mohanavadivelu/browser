@@ -1,0 +1,821 @@
+{
+ "note": "misaki 0.9.4 (with spaCy en_core_web_sm and its eSpeak fallback) on these sentences, for comparing the JavaScript port",
+ "us": [
+  {
+   "text": "I read the book yesterday, and I will read it again tomorrow.",
+   "phonemes": "ˌI ɹˈɛd ðə bˈʊk jˈɛstəɹdˌA, ænd ˌI wɪl ɹˈid ɪt əɡˈɛn təmˈɑɹO."
+  },
+  {
+   "text": "She wanted to record a new record before the live show, but nobody lives there.",
+   "phonemes": "ʃˌi wˈɑntᵻd tə ɹəkˈɔɹd ɐ nˈu ɹˈɛkəɹd bəfˈɔɹ ðə lˈIv ʃˈO, bˌʌt nˈObˌɑdi lˈɪvz ðˈɛɹ."
+  },
+  {
+   "text": "The meeting is at 10:30 AM on 3 March 2025.",
+   "phonemes": "ðə mˈiTɪŋ ɪz æt tˈɛn:θˈɜɹTi ˌAˈɛm ˌɔn θɹˈi mˈɑɹʧ twˈɛnti twˈɛnti fˈIv."
+  },
+  {
+   "text": "It costs $12.50, or about £10, which is 15% less than last year.",
+   "phonemes": "ˌɪt kˈɔsts twˈɛlv dˈɑləɹz ænd fˈɪfti sˈɛnts, ɔɹ əbˈWt tˈɛn pˈWndz, wˌɪʧ ɪz fˌɪftˈin pəɹsˈɛnt lˈɛs ðən lˈæst jˈɪɹ."
+  },
+  {
+   "text": "Dr. Smith and Mr. Jones met at St. Mary's in the U.S. last week.",
+   "phonemes": "dˈɑktəɹ smˈɪθ ænd mˈɪstəɹ ʤˈOnz mˈɛt æt sənt. mˈɛɹiz ɪn ðə jˌuˈɛs lˈæst wˈik."
+  },
+  {
+   "text": "Don't worry; we'll be fine, won't we? They're here, and it's late.",
+   "phonemes": "dˈOnt wˈɜɹi; wil bi fˈIn, wOnt wi? ðˌɛɹ hˈɪɹ, ænd ɪts lˈAt."
+  },
+  {
+   "text": "NASA and the FBI sent 3 people, not 300, on the 21st of June.",
+   "phonemes": "nˈæsə ænd ði ˌɛfbˌiˈI sˈɛnt θɹˈi pˈipᵊl, nˌɑt θɹˈi hˈʌndɹəd, ˌɔn ðə twˈɛnti fˈɜɹst ʌv ʤˈun."
+  },
+  {
+   "text": "Call 555-0142 or email help@example.com before 5 p.m.",
+   "phonemes": "kˈɔl fˈIv hˈʌndɹəd fˈɪfti fˈIvwˌʌn fˌɔɹTi tˌu ɔɹ ˈimˌAl hˈɛlp æt ɪɡzˈæmpəl kˈɑm bəfˈɔɹ fˈIv pˌiˈɛm"
+  },
+  {
+   "text": "Ruth Okafor has run the bakery for thirty-one years.",
+   "phonemes": "ɹˈuθ ˈɑkæfəɹ hæz ɹˈʌn ðə bˈAkəɹi fɔɹ θˈɜɹTiwˌʌn jˈɪɹz."
+  },
+  {
+   "text": "The quick brown fox jumps over the lazy dog.",
+   "phonemes": "ðə kwˈɪk bɹˈWn fˈɑks ʤˈʌmps ˈOvəɹ ðə lˈAzi dˈɔɡ."
+  },
+  {
+   "text": "He used to live in a small house near the river.",
+   "phonemes": "hˌi jˈust tə lˈɪv ɪn ɐ smˈɔl hˈWs nˌɪɹ ðə ɹˈɪvəɹ."
+  },
+  {
+   "text": "Version 2.5.1 fixes 12 bugs and adds the Ctrl+Shift+L shortcut.",
+   "phonemes": "vˈɜɹʒən tˈu fˈIv wˈʌn fˈɪksᵻz twˈɛlv bˈʌɡz ænd ˈædz ðə kəntɹˈOl plˈʌs ʃˈɪft plˈʌs ˈɛl ʃˈɔɹtkˌʌt."
+  },
+  {
+   "text": "In 1987 a storm knocked out the power for three days.",
+   "phonemes": "ɪn nˌIntˈin ˈATi sˈɛvən ɐ stˈɔɹm nˈɑkt ˈWt ðə pˈWəɹ fɔɹ θɹˈi dˈAz."
+  },
+  {
+   "text": "Their children's toys were scattered across the players' bench.",
+   "phonemes": "ðˌɛɹ ʧˈɪldɹᵊnz tˈYz wɜɹ skˈæTəɹd əkɹˈɔs ðə plˈAəɹz bˈɛnʧ."
+  },
+  {
+   "text": "A well-known author wrote a long-term plan for the 2030s.",
+   "phonemes": "ɐ wˌɛlnˈOn ˈɔθəɹ ɹˈOt ɐ lˈɔŋtˌɜɹm plˈæn fɔɹ ðə twˈɛnti θˈɜɹTiz."
+  },
+  {
+   "text": "Wow! Really? Yes... I think so.",
+   "phonemes": "wˈW! ɹˈiᵊli? jˈɛs... ˌI θˈɪŋk sˌO."
+  },
+  {
+   "text": "The lead singer wore a lead apron at the X-ray clinic.",
+   "phonemes": "ðə lˈid sˈɪŋəɹ wˈɔɹ ɐ lˈid ˈApɹən æt ði ˈɛksɹˌA klˈɪnɪk."
+  },
+  {
+   "text": "We object to the object being moved without permission.",
+   "phonemes": "wˌi əbʤˈɛkt tə ði ˈɑbʤəkt bˈiɪŋ mˈuvd wɪðˈWt pəɹmˈɪʃən."
+  },
+  {
+   "text": "Please present the present to the president.",
+   "phonemes": "plˈiz pɹizˈɛnt ðə pɹˈɛzᵊnt tə ðə pɹˈɛzədˌɛnt."
+  },
+  {
+   "text": "The wind was too strong to wind the sail.",
+   "phonemes": "ðə wˈɪnd wʌz tˈu stɹˈɔŋ tə wˈInd ðə sˈAl."
+  },
+  {
+   "text": "A simple Windows browser built with Electron.",
+   "phonemes": "ɐ sˈɪmpəl wˈɪndOz bɹˈWzəɹ bˈɪlt wɪð əlˈɛktɹˌɑn."
+  },
+  {
+   "text": "Typing the start of a site you know fills in the rest after the cursor: Tab or → accepts it, Backspace removes it.",
+   "phonemes": "tˈIpɪŋ ðə stˈɑɹt ʌv ɐ sˈIt ju nˈO fˈɪlz ɪn ðə ɹˈɛst ˈæftəɹ ðə kˈɜɹsəɹ: tˈæb ɔɹ ɹˈIt ˈæɹO əksˈɛpts ɪt, bˈækspˌAs ɹəmˈuvz ɪt."
+  },
+  {
+   "text": "Ad and tracker blocking   (on by default): requests on the EasyList and EasyPrivacy lists are blocked in every tab.",
+   "phonemes": "ˈæd ænd tɹˈækəɹ blˈɑkɪŋ (ˌɔn bI dəfˈɔlt: ɹəkwˈɛsts ˌɔn ði ˌizilˈɪst ænd ˌizipɹˈIvəsi lˈɪsts ɑɹ blˈɑkt ɪn ˈɛvəɹi tˈæb."
+  },
+  {
+   "text": "Dark pages   (off by default, in Settings): sites with a dark design use it, others are shown with their colours turned round (pictures left as they are); the lock in the address bar keeps a site light.",
+   "phonemes": "dˈɑɹk pˈAʤᵻz (ˈɔf bI dəfˈɔlt, ɪn sˈɛTɪŋz: sˈIts wɪð ɐ dˈɑɹk dəzˈIn jˈus ɪt, ˈʌðəɹz ɑɹ ʃˈOn wɪð ðɛɹ kˈʌləɹz tˈɜɹnd ɹˈWnd (pˈɪkʧəɹz lˈɛft æz ðA ɑɹ); ðə lˈɑk ɪn ði ədɹˈɛs bˈɑɹ kˈips ɐ sˈIt lˈIt."
+  },
+  {
+   "text": "The Bookmarks page (Ctrl+Shift+O) has the folder tree, search across all folders, drag to reorder or to drop into a folder, ↑ ↓, edit name and address, select several to move or delete, \"Open all\", and import or export as the bookmarks file Chrome, Edge and Firefox use (folders kept).",
+   "phonemes": "ðə bˈʊkmˌɑɹks pˈAʤ (kəntɹˈOl plˈʌs ʃˈɪft plˈʌs ˈO) hæz ðə fˈOldəɹ tɹˈi, sˈɜɹʧ əkɹˈɔs ˈɔl fˈOldəɹz, dɹˈæɡ tə ɹiˈɔɹdəɹ ɔɹ tə dɹˈɑp ˈɪntu ɐ fˈOldəɹ, ˈʌp ˈæɹO dˈWn ˈæɹO, ˈɛdət nˈAm ænd ədɹˈɛs, səlˈɛkt sˈɛvəɹəl tə mˈuv ɔɹ dəlˈit, “ˈOpᵊn ˈɔl“, ænd ˈɪmpˌɔɹt ɔɹ ˈɛkspˌɔɹt æz ðə bˈʊkmˌɑɹks fˈIl kɹˈOm, ˈɛʤ ænd fˈIəɹfɑks jˈus (fˈOldəɹz kˈɛpt)."
+  },
+  {
+   "text": "Move the mouse to the top edge to bring the toolbar back.",
+   "phonemes": "mˈuv ðə mˈWs tə ðə tˈɑp ˈɛʤ tə bɹˈɪŋ ðə tˈulbˌɑɹ bˈæk."
+  },
+  {
+   "text": "Paused time is not counted.",
+   "phonemes": "pˈɔzd tˈIm ɪz nˌɑt kˈWntᵻd."
+  },
+  {
+   "text": "Narration   (off by default): turn on \"Add my microphone to recordings\" in Settings to mix your default microphone with the page's sound.",
+   "phonemes": "nɛɹˈAʃən (ˈɔf bI dəfˈɔlt: tˈɜɹn ˌɔn “ˈæd mI mˈIkɹəfˌOn tə ɹəkˈɔɹdɪŋz” ɪn sˈɛTɪŋz tə mˈɪks jʊɹ dəfˈɔlt mˈIkɹəfˌOn wɪð ðə pˈAʤᵻz sˈWnd."
+  },
+  {
+   "text": "Turn this off in Settings to stay on the original tab.",
+   "phonemes": "tˈɜɹn ðɪs ˈɔf ɪn sˈɛTɪŋz tə stˈA ˌɔn ði əɹˈɪʤənᵊl tˈæb."
+  },
+  {
+   "text": "A recording that followed you across tabs can be   joined   back into one file.",
+   "phonemes": "ɐ ɹəkˈɔɹdɪŋ ðæt fˈɑlOd ju əkɹˈɔs tˈæbz kæn bi ʤˈYnd bˈæk ˈɪntu wˈʌn fˈIl."
+  },
+  {
+   "text": "Security model: see SECURITY.md.",
+   "phonemes": "səkjˈʊɹəTi mˈɑdᵊl: sˈi sᵻkjˈʊɹɹᵻTi.ˌɛmdˈi."
+  },
+  {
+   "text": "npm test   Unit tests (security rules, settings, history, zoom, downloads, recordings, shortcuts, and that the pages, the preload bridge and the main process agree on every IPC channel)",
+   "phonemes": "ˌɛnpˌiˈɛm tˈɛst jˈunɪt tˈɛsts (səkjˈʊɹəTi ɹˈulz, sˈɛTɪŋz, hˈɪstəɹi, zˈum, dˈWnlˌOdz, ɹəkˈɔɹdɪŋz, ʃˈɔɹtkˌʌts, ænd ðæt ðə pˈAʤᵻz, ðə pɹˈilˌOd bɹˈɪʤ ænd ðə mˈAn pɹˈɑsˌɛs əɡɹˈi ˌɔn ˈɛvəɹi ˌIpˌisˈi ʧˈænᵊl)"
+  },
+  {
+   "text": "F11   Enter / leave full screen",
+   "phonemes": "ˈɛf əlˈɛvᵊn ˈɛntəɹ  lˈiv fˈʊl skɹˈin"
+  },
+  {
+   "text": "Ctrl+Shift+T   Reopen the last closed tab",
+   "phonemes": "kəntɹˈOl plˈʌs ʃˈɪft plˈʌs tˈi ɹɪˈOpən ðə lˈæst klˈOzd tˈæb"
+  },
+  {
+   "text": "Ctrl+D   Bookmark the page",
+   "phonemes": "kəntɹˈOl plˈʌs dˈi bˈʊkmɑɹk ðə pˈAʤ"
+  },
+  {
+   "text": "Ctrl+Shift+F   Screenshot of the whole page",
+   "phonemes": "kəntɹˈOl plˈʌs ʃˈɪft plˈʌs ˈɛf skɹˈinʃɑt ʌv ðə hˈOl pˈAʤ"
+  },
+  {
+   "text": "Ctrl+Shift+M   Add a marker to the recording",
+   "phonemes": "kəntɹˈOl plˈʌs ʃˈɪft plˈʌs ˈɛm ˈæd ɐ mˈɑɹkəɹ tə ðə ɹəkˈɔɹdɪŋ"
+  },
+  {
+   "text": "The build is   not code-signed  , so Windows SmartScreen may show an \"unknown publisher\" warning.",
+   "phonemes": "ðə bˈɪld ɪz nˈɑt kˌOdsˈInd , sˌO wˈɪndOz smˌɑɹtskɹˈin mˈA ʃˈO ɐn “ˌʌnnˈOn pˈʌbləʃəɹ” wˈɔɹnɪŋ."
+  },
+  {
+   "text": "The Release workflow then runs all tests on Windows, builds the installer and portable .exe, and publishes them on the GitHub Releases page with the changelog section and SHA-256 checksums.",
+   "phonemes": "ðə ɹəlˈis wˈɜɹkflˌO ðˈɛn ɹˈʌnz ˈɔl tˈɛsts ˌɔn wˈɪndOz, bˈɪldz ði ɪnstˈɔləɹ ænd pˈɔɹTəbᵊl .ˌiˌɛksˈi, ænd pˈʌblɪʃᵻz ðˌɛm ˌɔn ðə ɡˌɪthˈʌb ɹəlˈisᵻz pˈAʤ wɪð ðə ʧˈAnʤlɑɡ sˈɛkʃən ænd ˌɛsˌAʧˈA tˈu fˈɪfti sˈɪks ʧˈɛksˌʌmz."
+  },
+  {
+   "text": "Version 0.13.0: a page for crashed tabs, a site info panel behind the lock in the address bar (certificate, what the site asked for, its cookies and data, and clearing them), tab search (Ctrl+Shift+A), and clearing browsing data over a time range.",
+   "phonemes": "vˈɜɹʒən zˈɪɹO θˌɜɹtˈin zˈɪɹO: ɐ pˈAʤ fɔɹ kɹˈæʃt tˈæbz, ɐ sˈIt ˈɪnfO pˈænᵊl bəhˈInd ðə lˈɑk ɪn ði ədɹˈɛs bˈɑɹ (səɹtˈɪfəkət, wˌʌt ðə sˈIt ˈæskt fɔɹ, ɪts kˈʊkiz ænd dˈATə, ænd klˈɪɹɪŋ ðˌɛm), tˈæb sˈɜɹʧ (kəntɹˈOl plˈʌs ʃˈɪft plˈʌs ˈA), ænd klˈɪɹɪŋ bɹˈWzɪŋ dˈATə ˈOvəɹ ɐ tˈIm ɹˈAnʤ."
+  },
+  {
+   "text": "Version 0.9.0: the shield opens a panel listing what was blocked on the page, the address bar completes sites inline, and the Bookmarks page's folder tree collapses and lets you drag folders.",
+   "phonemes": "vˈɜɹʒən zˈɪɹO nˈIn zˈɪɹO: ðə ʃˈild ˈOpᵊnz ɐ pˈænᵊl lˈɪstɪŋ wˌʌt wʌz blˈɑkt ˌɔn ðə pˈAʤ, ði ədɹˈɛs bˈɑɹ kəmplˈits sˈIts ˈɪnlIn, ænd ðə bˈʊkmˌɑɹks pˈAʤᵻz fˈOldəɹ tɹˈi kəlˈæpsᵻz ænd lˈɛts ju dɹˈæɡ fˈOldəɹz."
+  },
+  {
+   "text": "Tests run on GitHub Actions for every push.",
+   "phonemes": "tˈɛsts ɹˈʌn ˌɔn ɡˌɪthˈʌb ˈækʃənz fɔɹ ˈɛvəɹi pˈʊʃ."
+  },
+  {
+   "text": "Right-click a tab and choose   Split with another tab   (then a tab, or New tab), press   Ctrl+Shift+L   for a new tab beside the one in use, or drag a tab over the page and drop it on the left or right half.",
+   "phonemes": "ɹˈIt—klˈɪk ɐ tˈæb ænd ʧˈuz splˈɪt wɪð ənˈʌðəɹ tˈæb (ðˈɛn ɐ tˈæb, ɔɹ nˈu tˈæb), pɹˈɛs kəntɹˈOl plˈʌs ʃˈɪft plˈʌs ˈɛl fɔɹ ɐ nˈu tˈæb bəsˈId ðə wˈʌn ɪn jˈus, ɔɹ dɹˈæɡ ɐ tˈæb ˈOvəɹ ðə pˈAʤ ænd dɹˈɑp ɪt ˌɔn ðə lˈɛft ɔɹ ɹˈIt hˈæf."
+  },
+  {
+   "text": "Each side's ⋯ menu has   Swap sides  ,   Even widths  ,   Open in its own tab   and   Close this side  .",
+   "phonemes": "ˈiʧ sˈIdz  mˈɛnju hæz swˈɑp sˈIdz , ˈivən wˈɪdθs , ˈOpən ɪn ɪts ˈOn tˈæb ænd klˈOs ðɪs sˈId ."
+  },
+  {
+   "text": "In a window narrower than 760 pixels only the side in use is shown, with a switch to the other.",
+   "phonemes": "ɪn ɐ wˈɪndO nˈɛɹOwəɹ ðən sˈɛvən hˈʌndɹəd sˈɪksti pˈɪksᵊlz ˈOnli ðə sˈId ɪn jˈus ɪz ʃˈOn, wɪð ɐ swˈɪʧ tə ði ˈʌðəɹ."
+  },
+  {
+   "text": "Right-click one for up to five suggestions and   Add to dictionary  .",
+   "phonemes": "ɹˈIt—klˈɪk wˈʌn fɔɹ ˌʌp tə fˈIv səʤˈɛsʧənz ænd ˈæd tə dˈɪkʃənˌɛɹi ."
+  },
+  {
+   "text": "Delete this day   removes a whole day, after asking on the page; while searching it removes only the pages found that day.",
+   "phonemes": "dəlˈit ðɪs dˈA ɹᵻmˈuvz ɐ hˈOl dˈA, ˈæftəɹ ˈæskɪŋ ˌɔn ðə pˈAʤ; wˌIl sˈɜɹʧɪŋ ɪt ɹəmˈuvz ˈOnli ðə pˈAʤᵻz fˈWnd ðˈæt dˈA."
+  },
+  {
+   "text": "Never passwords, cookies, site data or recordings.",
+   "phonemes": "nˈɛvəɹ pˈæswˌɜɹdz, kˈʊkiz, sˈIt dˈATə ɔɹ ɹəkˈɔɹdɪŋz."
+  },
+  {
+   "text": "It shows dimmed in the tab strip, and opening it wakes it where it was: its history, scroll position and form contents come back.",
+   "phonemes": "ˌɪt ʃˈOz dˈɪmd ɪn ðə tˈæb stɹˈɪp, ænd ˈOpᵊnɪŋ ɪt wˈAks ɪt wˌɛɹ ɪt wʌz: ɪts hˈɪstəɹi, skɹˈOl pəzˈɪʃən ænd fˈɔɹm kˈɑntɛnts kˈʌm bˈæk."
+  },
+  {
+   "text": "Tab groups  : right-click a tab and   Add to a new group  , then name it and pick a colour.",
+   "phonemes": "tˈæb ɡɹˈups : ɹˈIt—klˈɪk ɐ tˈæb ænd ˈæd tə ɐ nˈu ɡɹˈup , ðˈɛn nˈAm ɪt ænd pˈɪk ɐ kˈʌləɹ."
+  },
+  {
+   "text": "Full-page screenshot  : Ctrl+Shift+F or ⋮ ›  Screenshot of the whole page  saves the whole page, top to bottom (up to 16,000 pixels), next to the other screenshots.",
+   "phonemes": "fˌʊlpˈAʤ skɹˈinʃˌɑt : kəntɹˈOl plˈʌs ʃˈɪft plˈʌs ˈɛf ɔɹ   skɹˈinʃɑt ʌv ðə hˈOl pˈAʤ sˈAvz ðə hˈOl pˈAʤ, tˈɑp tə bˈɑTəm (ˌʌp tə sˌɪkstˈin θˈWzᵊnd pˈɪksᵊlz), nˈɛkst tə ði ˈʌðəɹ skɹˈinʃˌɑts."
+  },
+  {
+   "text": "The address bar keeps the page's address and the tab shows a warning mark.",
+   "phonemes": "ði ədɹˈɛs bˈɑɹ kˈips ðə pˈAʤᵻz ədɹˈɛs ænd ðə tˈæb ʃˈOz ɐ wˈɔɹnɪŋ mˈɑɹk."
+  },
+  {
+   "text": "Arrow keys choose, Enter goes to the tab, Ctrl+Delete closes it, Esc closes the list.",
+   "phonemes": "ˈɛɹO kˈiz ʧˈuz, ˈɛntəɹ ɡˈOz tə ðə tˈæb, kəntɹˈOl plˈʌs dᵻlˈit klˈOzᵻz ɪt, ˈɛsk klˈOzᵻz ðə lˈɪst."
+  },
+  {
+   "text": "With a limit on, any download whose server can send parts is fetched by the browser's own reader, which keeps to the limit exactly; before, a fast connection could run well past it for a while.",
+   "phonemes": "wˌɪð ɐ lˈɪmət ˌɔn, ˈɛni dˈWnlˌOd hˌuz sˈɜɹvəɹ kæn sˈɛnd pˈɑɹts ɪz fˈɛʧt bI ðə bɹˈWzəɹz ˈOn ɹˈidəɹ, wˌɪʧ kˈips tə ðə lˈɪmət ɪɡzˈæktli; bəfˈɔɹ, ɐ fˈæst kənˈɛkʃən kʊd ɹˈʌn wˈɛl pˈæst ɪt fɔɹ ɐ wˌIl."
+  },
+  {
+   "text": "Choose the folder, and whether they start now, wait their turn in the queue, or start at a time you set.",
+   "phonemes": "ʧˈuz ðə fˈOldəɹ, ænd wˈɛðəɹ ðA stˈɑɹt nˈW, wˈAt ðɛɹ tˈɜɹn ɪn ðə kjˈu, ɔɹ stˈɑɹt æt ɐ tˈIm ju sˈɛt."
+  },
+  {
+   "text": "SHA-256 checksums  : give the checksum the site lists when adding a link, or paste it into a download's details.",
+   "phonemes": "ˌɛsˌAʧˈA tˈu fˈɪfti sˈɪks ʧˈɛksˌʌmz : ɡˈɪv ðə ʧˈɛksˌʌm ðə sˈIt lˈɪsts wˌɛn ˈædɪŋ ɐ lˈɪŋk, ɔɹ pˈAst ɪt ˈɪntu ɐ dˈWnlˌOdz dətˈAlz."
+  },
+  {
+   "text": "Faster downloads over several connections, a speed limit, and downloads marked as coming from the internet.",
+   "phonemes": "fˈæstəɹ dˈWnlˌOdz ˈOvəɹ sˈɛvəɹəl kənˈɛkʃənz, ɐ spˈid lˈɪmət, ænd dˈWnlˌOdz mˈɑɹkt æz kˈʌmɪŋ fɹʌm ði ˈɪntəɹnˌɛt."
+  },
+  {
+   "text": "If the server can't send parts, or anything about its answer doesn't match, the download stays on one connection as before.",
+   "phonemes": "ˌɪf ðə sˈɜɹvəɹ kˈænt sˈɛnd pˈɑɹts, ɔɹ ˈɛniθˌɪŋ əbˈWt ɪts ˈænsəɹ dˈʌzᵊnt mˈæʧ, ðə dˈWnlˌOd stˈAz ˌɔn wˈʌn kənˈɛkʃən æz bəfˈɔɹ."
+  },
+  {
+   "text": "This includes the files the browser writes itself.",
+   "phonemes": "ðˌɪs ɪnklˈudz ðə fˈIlz ðə bɹˈWzəɹ ɹˈIts ɪtsˈɛlf."
+  },
+  {
+   "text": "Downloads can be paused, resumed and retried.",
+   "phonemes": "dˈWnlˌOdz kæn bi pˈɔzd, ɹəzˈumd ænd ɹˈitɹId."
+  },
+  {
+   "text": "Pause all   and   Clear finished   act on the whole list.",
+   "phonemes": "pˈɔz ˈɔl ænd klˈɪɹ fˈɪnəʃt ˈækt ˌɔn ðə hˈOl lˈɪst."
+  },
+  {
+   "text": "Turn this off in Settings.",
+   "phonemes": "tˈɜɹn ðɪs ˈɔf ɪn sˈɛTɪŋz."
+  },
+  {
+   "text": "A video button in the address bar counts the videos on the page; its panel saves the plain video files and says why the others can't be saved (streamed in pieces, or protected by the site).",
+   "phonemes": "ɐ vˈɪdiO bˈʌtn ɪn ði ədɹˈɛs bˈɑɹ kˈWnts ðə vˈɪdiOz ˌɔn ðə pˈAʤ; ɪts pˈænᵊl sˈAvz ðə plˈAn vˈɪdiO fˈIlz ænd sˈɛz wˌI ði ˈʌðəɹz kˈænt bi sˈAvd (stɹˈimd ɪn pˈisᵻz, ɔɹ pɹətˈɛktᵻd bI ðə sˈIt)."
+  },
+  {
+   "text": "The panel's switch turns blocking off or on for the site (the shield used to do that at once), and   Allowed sites   opens Settings.",
+   "phonemes": "ðə pˈænᵊlz swˈɪʧ tˈɜɹnz blˈɑkɪŋ ˈɔf ɔɹ ˌɔn fɔɹ ðə sˈIt (ðə ʃˈild jˈust tə dˈu ðˈæt æt wˈʌns), ænd əlˈWd sˈIts ˈOpənz sˈɛTɪŋz."
+  },
+  {
+   "text": "Visited pages count only while history is on.",
+   "phonemes": "vˈɪzɪTᵻd pˈAʤᵻz kˈWnt ˈOnli wˌIl hˈɪstəɹi ɪz ˌɔn."
+  },
+  {
+   "text": "Bookmark menus that match the browser, dragging on the bookmarks bar, and a browser whose own pages no longer run as local files.",
+   "phonemes": "bˈʊkmˌɑɹk mˈɛnjuz ðæt mˈæʧ ðə bɹˈWzəɹ, dɹˈæɡɪŋ ˌɔn ðə bˈʊkmˌɑɹks bˈɑɹ, ænd ɐ bɹˈWzəɹ hˌuz ˈOn pˈAʤᵻz nˈO lˈɔŋɡəɹ ɹˈʌn æz lˈOkəl fˈIlz."
+  },
+  {
+   "text": "Move to…   on the Bookmarks page opens a dialog with the folder tree (a folder cannot be moved into itself).",
+   "phonemes": "mˈuv tu… ˈɔn ðə bˈʊkmˌɑɹks pˈAʤ ˈOpᵊnz ɐ dˈIəlˌɔɡ wɪð ðə fˈOldəɹ tɹˈi (ɐ fˈOldəɹ kənˈɑt bi mˈuvd ˈɪntu ɪtsˈɛlf)."
+  },
+  {
+   "text": "The recordings list forgets the length and markers of files deleted or moved outside the browser.",
+   "phonemes": "ðə ɹəkˈɔɹdɪŋz lˈɪst fəɹɡˈɛts ðə lˈɛŋθ ænd mˈɑɹkəɹz ʌv fˈIlz dəlˈiTᵻd ɔɹ mˈuvd ˌWtsˈId ðə bɹˈWzəɹ."
+  },
+  {
+   "text": "Deleting a folder that still has bookmarks asks first.",
+   "phonemes": "dᵻlˈiTɪŋ ɐ fˈOldəɹ ðæt stˈɪl hæz bˈʊkmˌɑɹks ˈæsks fˈɜɹst."
+  },
+  {
+   "text": "Import and export keep folders  , and imported bookmarks bring their icons.",
+   "phonemes": "ˈɪmpˌɔɹt ænd ˈɛkspˌɔɹt kˈip fˈOldəɹz , ænd ɪmpˈɔɹTᵻd bˈʊkmˌɑɹks bɹˈɪŋ ðɛɹ ˈIkˌɑnz."
+  },
+  {
+   "text": "Screenshots open as images.",
+   "phonemes": "skɹˈinʃˌɑts ˈOpᵊn æz ˈɪmɪʤᵻz."
+  },
+  {
+   "text": "Markers are saved in the file as chapters that players such as VLC list (up to about 120 per file), and the player shows them as buttons that jump there.",
+   "phonemes": "mˈɑɹkəɹz ɑɹ sˈAvd ɪn ðə fˈIl æz ʧˈæptəɹz ðæt plˈAəɹz sˈʌʧ æz vˌiˌɛlsˈi lˈɪst (ˌʌp tʊ əbˈWt wˈʌn hˈʌndɹəd twˈɛnti pɜɹ fˈIl), ænd ðə plˈAəɹ ʃˈOz ðˌɛm æz bˈʌtnz ðæt ʤˈʌmp ðˈɛɹ."
+  },
+  {
+   "text": "Trimmed and joined recordings are new files; the originals are never changed.",
+   "phonemes": "tɹˈɪmd ænd ʤˈYnd ɹəkˈɔɹdɪŋz ɑɹ nˈu fˈIlz; ði əɹˈɪʤənᵊlz ɑɹ nˈɛvəɹ ʧˈAnʤd."
+  },
+  {
+   "text": "Up to 1,000 bookmarks (was 200).",
+   "phonemes": "ˌʌp tə wˈʌn θˈWzᵊnd bˈʊkmˌɑɹks (wʌz tˈu hˈʌndɹəd)."
+  },
+  {
+   "text": "Automatic updates  : installed copies download new versions from GitHub Releases and install them when the browser closes; the portable .exe tells you about a new version and opens its download page.",
+   "phonemes": "ˌɔTəmˈæTɪk ˈʌpdˌAts : ɪnstˈɔld kˈɑpiz dˈWnlˌOd nˈu vˈɜɹʒənz fɹʌm ɡˌɪthˈʌb ɹəlˈisᵻz ænd ɪnstˈɔl ðˌɛm wˌɛn ðə bɹˈWzəɹ klˈOzᵻz; ðə pˈɔɹTəbᵊl .ˌiˌɛksˈi tˈɛlz ju əbˈWt ɐ nˈu vˈɜɹʒən ænd ˈOpᵊnz ɪts dˈWnlˌOd pˈAʤ."
+  },
+  {
+   "text": "Starting the browser while it is already open brings the open window to the front, instead of doing nothing.",
+   "phonemes": "stˈɑɹTɪŋ ðə bɹˈWzəɹ wˌIl ɪt ɪz ˌɔlɹˈɛdi ˈOpᵊn bɹˈɪŋz ði ˈOpᵊn wˈɪndO tə ðə fɹˈʌnt, ɪnstˈɛd ʌv dˈuɪŋ nˈʌθɪŋ."
+  },
+  {
+   "text": "Recordings now carry their length and a seek index, so video players show how long they are and can jump to any point.",
+   "phonemes": "ɹəkˈɔɹdɪŋz nˈW kˈɛɹi ðɛɹ lˈɛŋθ ænd ɐ sˈik ˈɪndˌɛks, sˌO vˈɪdiO plˈAəɹz ʃˈO hˌW lˈɔŋ ðA ɑɹ ænd kæn ʤˈʌmp tʊ ˈɛni pˈYnt."
+  },
+  {
+   "text": "A download renamed to a blocked type (such as .exe) in the Save dialog is cancelled, or deleted if it already finished.",
+   "phonemes": "ɐ dˈWnlˌOd ɹinˈAmd tə ɐ blˈɑkt tˈIp (sˈʌʧ æz .ˌiˌɛksˈi) ɪn ðə sˈAv dˈIəlˌɔɡ ɪz kˈænsəld, ɔɹ dəlˈiTᵻd ɪf ɪt ˌɔlɹˈɛdi fˈɪnəʃt."
+  },
+  {
+   "text": "The History, Downloads, Recordings and Settings tab, which shows text from websites, can no longer control recording, tabs or navigation.",
+   "phonemes": "ðə hˈɪstəɹi, dˈWnlˌOdz, ɹəkˈɔɹdɪŋz ænd sˈɛTɪŋz tˈæb, wˌɪʧ ʃˈOz tˈɛkst fɹʌm wˈɛbsˌIts, kæn nˈO lˈɔŋɡəɹ kəntɹˈOl ɹəkˈɔɹdɪŋ, tˈæbz ɔɹ nˌævəɡˈAʃən."
+  },
+  {
+   "text": "Closing the window while the browser is still starting no longer shows a \"JavaScript error occurred in the main process\" dialog.",
+   "phonemes": "klˈOzɪŋ ðə wˈɪndO wˌIl ðə bɹˈWzəɹ ɪz stˈɪl stˈɑɹTɪŋ nˈO lˈɔŋɡəɹ ʃˈOz ɐ “ʤˈɑvəskɹˌɪpt ˈɛɹəɹ əkˈɜɹd ɪn ðə mˈAn pɹˈɑsˌɛs” dˈIəlˌɔɡ."
+  },
+  {
+   "text": "src/main/sandbox/web-preferences.js, src/main/app.js",
+   "phonemes": "ˌɛsˌɑɹsˈi slˈæʃ mˈAn slˈæʃ sˈændbɑks slˈæʃ wˈɛbpɹˈɛfɹənsᵻz.ʤˌAˈɛs, ˌɛsˌɑɹsˈi slˈæʃ mˈAn slˈæʃ ˈæp.ʤˌAˈɛs"
+  },
+  {
+   "text": "The internal tab cannot navigate or open windows, and a web address typed while it is active opens a new regular tab, so a website never runs with the bridge.",
+   "phonemes": "ði ɪntˈɜɹnəl tˈæb kənˈɑt nˈævəɡˌAt ɔɹ ˈOpᵊn wˈɪndOz, ænd ɐ wˈɛb ədɹˈɛs tˈIpd wˌIl ɪt ɪz ˈæktɪv ˈOpᵊnz ɐ nˈu ɹˈɛɡjələɹ tˈæb, sˌO ɐ wˈɛbsˌIt nˈɛvəɹ ɹˈʌnz wɪð ðə bɹˈɪʤ."
+  },
+  {
+   "text": "src/main/sandbox/session-manager.js",
+   "phonemes": "ˌɛsˌɑɹsˈi slˈæʃ mˈAn slˈæʃ sˈændbɑks slˈæʃ sˈɛʃənmˈænɪʤəɹ.ʤˌAˈɛs"
+  },
+  {
+   "text": "Camera, microphone, location, notifications and devices are denied.",
+   "phonemes": "kˈæməɹə, mˈIkɹəfˌOn, lOkˈAʃən, nˌOTəfəkˈAʃənz ænd dəvˈIsᵻz ɑɹ dᵻnˈId."
+  },
+  {
+   "text": "Downloads   Executable and script file types are refused.",
+   "phonemes": "dˈWnlˌOdz ˌɛksᵻkjˈuTəbᵊl ænd skɹˈɪpt fˈIl tˈIps ɑɹ ɹəfjˈuzd."
+  },
+  {
+   "text": "IPC   Every handler checks the sender is one of the browser's own pages (main frame, app://browser/ URL), that this page is allowed that call, and validates the arguments.",
+   "phonemes": "ˌIpˌisˈi ˈɛvɹi hˈændᵊləɹ ʧˈɛks ðə sˈɛndəɹ ɪz wˈʌn ʌv ðə bɹˈWzəɹz ˈOn pˈAʤᵻz (mˈAn fɹˈAm, ˈæp:slˈæʃslæʃ bɹˈWzəɹ slˈæʃ jˌuˌɑɹˈɛl), ðæt ðɪs pˈAʤ ɪz əlˈWd ðæt kˈɔl, ænd vˈælɪdˌAts ði ˈɑɹɡjəmənts."
+  },
+  {
+   "text": "src/main/recording/library.js",
+   "phonemes": "ˌɛsˌɑɹsˈi slˈæʃ mˈAn slˈæʃ ɹᵻkˈɔɹdɪŋ slˈæʃ lˈIbɹɛɹi.ʤˌAˈɛs"
+  },
+  {
+   "text": "Ads and trackers   Requests on the EasyList and EasyPrivacy lists are cancelled in every web session (regular and private) before they leave the browser; the page itself is never blocked.",
+   "phonemes": "ˈædz ænd tɹˈækəɹz ɹᵻkwˈɛsts ˌɔn ði ˌizilˈɪst ænd ˌizipɹˈIvəsi lˈɪsts ɑɹ kˈænsəld ɪn ˈɛvəɹi wˈɛb sˈɛʃən (ɹˈɛɡjələɹ ænd pɹˈIvət) bəfˈɔɹ ðA lˈiv ðə bɹˈWzəɹ; ðə pˈAʤ ɪtsˈɛlf ɪz nˈɛvəɹ blˈɑkt."
+  },
+  {
+   "text": "The builds are not code-signed, so that hash and GitHub's HTTPS are what the update relies on; signing would add a publisher check.",
+   "phonemes": "ðə bˈɪldz ɑɹ nˌɑt kˌOdsˈInd, sˌO ðæt hˈæʃ ænd ɡˌɪthˈʌbz ˌAʧtˌitˌipˌiˈɛs ɑɹ wˌʌt ði ˈʌpdˌAt ɹᵻlˈIz ˌɔn; sˈInɪŋ wʊd ˈæd ɐ pˈʌbləʃəɹ ʧˈɛk."
+  },
+  {
+   "text": "src/main/favicons.js, src/main/tabs.js",
+   "phonemes": "ˌɛsˌɑɹsˈi slˈæʃ mˈAn slˈæʃ fˈævɪkənz.ʤˌAˈɛs, ˌɛsˌɑɹsˈi slˈæʃ mˈAn slˈæʃ tˈæbz.ʤˌAˈɛs"
+  },
+  {
+   "text": "src/main/split-view.js, src/main/tabs.js, src/main/window.js, src/renderer/split.js",
+   "phonemes": "ˌɛsˌɑɹsˈi slˈæʃ mˈAn slˈæʃ splˈɪtvjˈu.ʤˌAˈɛs, ˌɛsˌɑɹsˈi slˈæʃ mˈAn slˈæʃ tˈæbz.ʤˌAˈɛs, ˌɛsˌɑɹsˈi slˈæʃ mˈAn slˈæʃ wˈɪndO.ʤˌAˈɛs, ˌɛsˌɑɹsˈi slˈæʃ ɹˈɛndəɹɹəɹ slˈæʃ splˈɪt.ʤˌAˈɛs"
+  },
+  {
+   "text": "The consent allows one capture at a time and a capture must start within 15 seconds.",
+   "phonemes": "ðə kənsˈɛnt əlˈWz wˈʌn kˈæpʧəɹ æt ɐ tˈIm ænd ɐ kˈæpʧəɹ mˈʌst stˈɑɹt wɪðˈɪn fˌɪftˈin sˈɛkəndz."
+  },
+  {
+   "text": "Video and audio come only from the tab being recorded, never from other windows, other apps or the microphone.",
+   "phonemes": "vˈɪdiO ænd ˈɔdiO kˈʌm ˈOnli fɹʌm ðə tˈæb bˈiɪŋ ɹəkˈɔɹdᵻd, nˈɛvəɹ fɹʌm ˈʌðəɹ wˈɪndOz, ˈʌðəɹ ˈæps ɔɹ ðə mˈIkɹəfˌOn."
+  },
+  {
+   "text": "Private tabs cannot be bookmarked.",
+   "phonemes": "pɹˈIvət tˈæbz kənˈɑt bi bˈʊkmˌɑɹkt."
+  },
+  {
+   "text": "The new tab page is web content with no bridge to the browser: its tiles travel in its address, and removing one sets  hide= on the page, which the main process acts on only for the browser's own new tab page.",
+   "phonemes": "ðə nˈu tˈæb pˈAʤ ɪz wˈɛb kˈɑntɛnt wɪð nˈO bɹˈɪʤ tə ðə bɹˈWzəɹ: ɪts tˈIlz tɹˈævᵊl ɪn ɪts ədɹˈɛs, ænd ɹᵻmˈuvɪŋ wˈʌn sˈɛts hˈId ˈikwᵊlz ˌɔn ðə pˈAʤ, wˌɪʧ ðə mˈAn pɹˈɑsˌɛs ˈækts ˌɔn ˈOnli fɔɹ ðə bɹˈWzəɹz ˈOn nˈu tˈæb pˈAʤ."
+  },
+  {
+   "text": "Turning off \"Check for new versions\" in Settings stops these requests; a check you start yourself still runs.",
+   "phonemes": "tˈɜɹnɪŋ ˈɔf “ʧˈɛk fɔɹ nˈu vˈɜɹʒənz” ɪn sˈɛTɪŋz stˈɑps ðiz ɹəkwˈɛsts; ɐ ʧˈɛk ju stˈɑɹt jəɹsˈɛlf stˈɪl ɹˈʌnz."
+  },
+  {
+   "text": "It does not protect against a bug in Chromium itself, so keep Electron updated.",
+   "phonemes": "ˌɪt dˈʌz nˌɑt pɹətˈɛkt əɡˈɛnst ɐ bˈʌɡ ɪn kɹˈOmiəm ɪtsˈɛlf, sˌO kˈip əlˈɛktɹˌɑn ˈʌpdˌATᵻd."
+  },
+  {
+   "text": "[ ] npm test and npm run smoke pass",
+   "phonemes": "( ) ˌɛnpˌiˈɛm tˈɛst ænd ˌɛnpˌiˈɛm ɹˈʌn smˈOk pˈæs"
+  },
+  {
+   "text": "Open an issue on the repository, or contact the maintainer directly for anything sensitive.",
+   "phonemes": "ˈOpᵊn ɐn ˈɪʃu ˌɔn ðə ɹəpˈɑzətˌɔɹi, ɔɹ kˈɑntækt ðə mAntˈAnəɹ dəɹˈɛktli fɔɹ ˈɛniθˌɪŋ sˈɛnsəTɪv."
+  }
+ ],
+ "gb": [
+  {
+   "text": "I read the book yesterday, and I will read it again tomorrow.",
+   "phonemes": "ˌI ɹˈɛd ðə bˈʊk jˈɛstədA, and ˌI wɪl ɹˈiːd ɪt əɡˈɛn tʊmˈɒɹQ."
+  },
+  {
+   "text": "She wanted to record a new record before the live show, but nobody lives there.",
+   "phonemes": "ʃˌiː wˈɒntɪd tə ɹɪkˈɔːd ɐ njˈuː ɹˈɛkɔːd bɪfˈɔː ðə lˈIv ʃˈQ, bˌʌt nˈQbədi lˈɪvz ðˈɛː."
+  },
+  {
+   "text": "The meeting is at 10:30 AM on 3 March 2025.",
+   "phonemes": "ðə mˈiːtɪŋ ɪz at tˈɛn:θˈɜːti ˌAˈɛm ˌɒn θɹˈiː mˈɑːʧ twˈɛnti twˈɛnti fˈIv."
+  },
+  {
+   "text": "It costs $12.50, or about £10, which is 15% less than last year.",
+   "phonemes": "ˌɪt kˈɒsts twˈɛlv dˈɒləz and fˈɪfti sˈɛnts, ɔː əbˈWt tˈɛn pˈWndz, wˌɪʧ ɪz fˌɪftˈiːn pəsˈɛnt lˈɛs ðən lˈɑːst jˈɪə."
+  },
+  {
+   "text": "Dr. Smith and Mr. Jones met at St. Mary's in the U.S. last week.",
+   "phonemes": "dˈɒktə smˈɪθ and mˈɪstə ʤˈQnz mˈɛt at sənt. mˈɛːɹiz ɪn ðə jˌuːˈɛs lˈɑːst wˈiːk."
+  },
+  {
+   "text": "Don't worry; we'll be fine, won't we? They're here, and it's late.",
+   "phonemes": "dˈQnt wˈʌɹi; wiːl biː fˈIn, wQnt wiː? ðˌɛː hˈɪə, and ɪts lˈAt."
+  },
+  {
+   "text": "NASA and the FBI sent 3 people, not 300, on the 21st of June.",
+   "phonemes": "nˈasə and ði ˌɛfbˌiːˈI sˈɛnt θɹˈiː pˈiːpᵊl, nˌɒt θɹˈiː hˈʌndɹəd, ˌɒn ðə twˈɛnti fˈɜːst ɒv ʤˈuːn."
+  },
+  {
+   "text": "Call 555-0142 or email help@example.com before 5 p.m.",
+   "phonemes": "kˈɔːl fˈIv hˈʌndɹəd fˈɪfti fˈIvwˌʌn fˌɔːti tˌuː ɔː ˈiːmAl hˈɛlp at ɪɡzˈɑːmpᵊl kˈɒm bɪfˈɔː fˈIv pˌiːˈɛm"
+  },
+  {
+   "text": "Ruth Okafor has run the bakery for thirty-one years.",
+   "phonemes": "ɹˈuːθ ˈɒkafə haz ɹˈʌn ðə bˈAkəɹi fɔː θˈɜːtiwˌʌn jˈɪəz."
+  },
+  {
+   "text": "The quick brown fox jumps over the lazy dog.",
+   "phonemes": "ðə kwˈɪk bɹˈWn fˈɒks ʤˈʌmps ˈQvə ðə lˈAzi dˈɒɡ."
+  },
+  {
+   "text": "He used to live in a small house near the river.",
+   "phonemes": "hˌiː jˈuːst tə lˈɪv ɪn ɐ smˈɔːl hˈWs nˌɪə ðə ɹˈɪvə."
+  },
+  {
+   "text": "Version 2.5.1 fixes 12 bugs and adds the Ctrl+Shift+L shortcut.",
+   "phonemes": "vˈɜːʃᵊn tˈuː fˈIv wˈʌn fˈɪksɪz twˈɛlv bˈʌɡz and ˈadz ðə kəntɹˈQl plˈʌs ʃˈɪft plˈʌs ˈɛl ʃˈɔːtkʌt."
+  },
+  {
+   "text": "In 1987 a storm knocked out the power for three days.",
+   "phonemes": "ɪn nˌIntˈiːn ˈAti sˈɛvᵊn ɐ stˈɔːm nˈɒkt ˈWt ðə pˈWə fɔː θɹˈiː dˈAz."
+  },
+  {
+   "text": "Their children's toys were scattered across the players' bench.",
+   "phonemes": "ðˌɛː ʧˈɪldɹᵊnz tˈYz wɜː skˈatəd əkɹˈɒs ðə plˈAəz bˈɛnʧ."
+  },
+  {
+   "text": "A well-known author wrote a long-term plan for the 2030s.",
+   "phonemes": "ɐ wˌɛlnˈQn ˈɔːθə ɹˈQt ɐ lˌɒŋtˈɜːm plˈan fɔː ðə twˈɛnti θˈɜːtiz."
+  },
+  {
+   "text": "Wow! Really? Yes... I think so.",
+   "phonemes": "wˈW! ɹˈɪəli? jˈɛs... ˌI θˈɪŋk sˌQ."
+  },
+  {
+   "text": "The lead singer wore a lead apron at the X-ray clinic.",
+   "phonemes": "ðə lˈiːd sˈɪŋə wˈɔː ɐ lˈiːd ˈApɹᵊn at ði ˈɛksɹA klˈɪnɪk."
+  },
+  {
+   "text": "We object to the object being moved without permission.",
+   "phonemes": "wˌiː əbʤˈɛkt tə ði ˈɒbʤɛkt bˈiːɪŋ mˈuːvd wɪðˈWt pəmˈɪʃᵊn."
+  },
+  {
+   "text": "Please present the present to the president.",
+   "phonemes": "plˈiːz pɹɪzˈɛnt ðə pɹˈɛzᵊnt tə ðə pɹˈɛzɪdᵊnt."
+  },
+  {
+   "text": "The wind was too strong to wind the sail.",
+   "phonemes": "ðə wˈɪnd wɒz tˈuː stɹˈɒŋ tə wˈInd ðə sˈAl."
+  },
+  {
+   "text": "A simple Windows browser built with Electron.",
+   "phonemes": "ɐ sˈɪmpᵊl wˈɪndQz bɹˈWzə bˈɪlt wɪð ɪlˈɛktɹɒn."
+  },
+  {
+   "text": "Typing the start of a site you know fills in the rest after the cursor: Tab or → accepts it, Backspace removes it.",
+   "phonemes": "tˈIpɪŋ ðə stˈɑːt ɒv ɐ sˈIt juː nˈQ fˈɪlz ɪn ðə ɹˈɛst ˈɑːftə ðə kˈɜːsə: tˈab ɔː ɹˈIt ˈaɹQ əksˈɛpts ɪt, bˈakspAs ɹɪmˈuːvz ɪt."
+  },
+  {
+   "text": "Ad and tracker blocking   (on by default): requests on the EasyList and EasyPrivacy lists are blocked in every tab.",
+   "phonemes": "ˈad and tɹˈakə blˈɒkɪŋ (ˌɒn bI dɪfˈɔːlt: ɹɪkwˈɛsts ˌɒn ði ˌiːzilˈɪst and ˌiːzipɹˈɪvəsi lˈɪsts ɑː blˈɒkt ɪn ˈɛvəɹi tˈab."
+  },
+  {
+   "text": "Dark pages   (off by default, in Settings): sites with a dark design use it, others are shown with their colours turned round (pictures left as they are); the lock in the address bar keeps a site light.",
+   "phonemes": "dˈɑːk pˈAʤɪz (ˈɒf bI dɪfˈɔːlt, ɪn sˈɛtɪŋz: sˈIts wɪð ɐ dˈɑːk dɪzˈIn jˈuːs ɪt, ˈʌðəz ɑː ʃˈQn wɪð ðɛː kˈʌləz tˈɜːnd ɹˈWnd (pˈɪkʧəz lˈɛft az ðA ɑː); ðə lˈɒk ɪn ði ədɹˈɛs bˈɑː kˈiːps ɐ sˈIt lˈIt."
+  },
+  {
+   "text": "The Bookmarks page (Ctrl+Shift+O) has the folder tree, search across all folders, drag to reorder or to drop into a folder, ↑ ↓, edit name and address, select several to move or delete, \"Open all\", and import or export as the bookmarks file Chrome, Edge and Firefox use (folders kept).",
+   "phonemes": "ðə bˈʊkmɑːks pˈAʤ (kəntɹˈQl plˈʌs ʃˈɪft plˈʌs ˈQ) haz ðə fˈQldə tɹˈiː, sˈɜːʧ əkɹˈɒs ˈɔːl fˈQldəz, dɹˈaɡ tə ɹˌiːˈɔːdə ɔː tə dɹˈɒp ˈɪntuː ɐ fˈQldə, ˈʌp ˈaɹQ dˈWn ˈaɹQ, ˈɛdɪt nˈAm and ədɹˈɛs, sɪlˈɛkt sˈɛvəɹəl tə mˈuːv ɔː dɪlˈiːt, “ˈQpᵊn ˈɔːl“, and ˈɪmpɔːt ɔː ˈɛkspɔːt az ðə bˈʊkmɑːks fˈIl kɹˈQm, ˈɛʤ and fˈIəfɒks jˈuːs (fˈQldəz kˈɛpt)."
+  },
+  {
+   "text": "Move the mouse to the top edge to bring the toolbar back.",
+   "phonemes": "mˈuːv ðə mˈWs tə ðə tˈɒp ˈɛʤ tə bɹˈɪŋ ðə tˈuːlbɑː bˈak."
+  },
+  {
+   "text": "Paused time is not counted.",
+   "phonemes": "pˈɔːzd tˈIm ɪz nˌɒt kˈWntɪd."
+  },
+  {
+   "text": "Narration   (off by default): turn on \"Add my microphone to recordings\" in Settings to mix your default microphone with the page's sound.",
+   "phonemes": "nəɹˈAʃᵊn (ˈɒf bI dɪfˈɔːlt: tˈɜːn ˌɒn “ˈad mI mˈIkɹəfQn tə ɹɪkˈɔːdɪŋz” ɪn sˈɛtɪŋz tə mˈɪks jɔː dɪfˈɔːlt mˈIkɹəfQn wɪð ðə pˈAʤɪz sˈWnd."
+  },
+  {
+   "text": "Turn this off in Settings to stay on the original tab.",
+   "phonemes": "tˈɜːn ðɪs ˈɒf ɪn sˈɛtɪŋz tə stˈA ˌɒn ði əɹˈɪʤənᵊl tˈab."
+  },
+  {
+   "text": "A recording that followed you across tabs can be   joined   back into one file.",
+   "phonemes": "ɐ ɹɪkˈɔːdɪŋ ðat fˈɒlQd juː əkɹˈɒs tˈabz kan biː ʤˈYnd bˈak ˈɪntuː wˈʌn fˈIl."
+  },
+  {
+   "text": "Security model: see SECURITY.md.",
+   "phonemes": "sɪkjˈʊəɹɪti mˈɒdᵊl: sˈiː sɪkjˈʊəɹɪti.ˌɛmdˈiː."
+  },
+  {
+   "text": "npm test   Unit tests (security rules, settings, history, zoom, downloads, recordings, shortcuts, and that the pages, the preload bridge and the main process agree on every IPC channel)",
+   "phonemes": "ˌɛnpˌiːˈɛm tˈɛst jˈuːnɪt tˈɛsts (sɪkjˈʊəɹɪti ɹˈuːlz, sˈɛtɪŋz, hˈɪstəɹi, zˈuːm, dˈWnlQdz, ɹɪkˈɔːdɪŋz, ʃˈɔːtkʌts, and ðat ðə pˈAʤɪz, ðə pɹˈiːlQd bɹˈɪʤ and ðə mˈAn pɹˈQsɛs əɡɹˈiː ˌɒn ˈɛvəɹi ˌIpˌiːsˈiː ʧˈanᵊl)"
+  },
+  {
+   "text": "F11   Enter / leave full screen",
+   "phonemes": "ˈɛf ɪlˈɛvᵊn ˈɛntə  lˈiːv fˈʊl skɹˈiːn"
+  },
+  {
+   "text": "Ctrl+Shift+T   Reopen the last closed tab",
+   "phonemes": "kəntɹˈQl plˈʌs ʃˈɪft plˈʌs tˈiː ɹɪˈQpən ðə lˈɑːst klˈQzd tˈab"
+  },
+  {
+   "text": "Ctrl+D   Bookmark the page",
+   "phonemes": "kəntɹˈQl plˈʌs dˈiː bˈʊkmɑːk ðə pˈAʤ"
+  },
+  {
+   "text": "Ctrl+Shift+F   Screenshot of the whole page",
+   "phonemes": "kəntɹˈQl plˈʌs ʃˈɪft plˈʌs ˈɛf skɹˈiːnʃɒt ɒv ðə hˈQl pˈAʤ"
+  },
+  {
+   "text": "Ctrl+Shift+M   Add a marker to the recording",
+   "phonemes": "kəntɹˈQl plˈʌs ʃˈɪft plˈʌs ˈɛm ˈad ɐ mˈɑːkə tə ðə ɹɪkˈɔːdɪŋ"
+  },
+  {
+   "text": "The build is   not code-signed  , so Windows SmartScreen may show an \"unknown publisher\" warning.",
+   "phonemes": "ðə bˈɪld ɪz nˈɒt kˌQdsˈInd , sˌQ wˈɪndQz smˌɑːtskɹˈiːn mˈA ʃˈQ ɐn “ʌnnˈQn pˈʌblɪʃə” wˈɔːnɪŋ."
+  },
+  {
+   "text": "The Release workflow then runs all tests on Windows, builds the installer and portable .exe, and publishes them on the GitHub Releases page with the changelog section and SHA-256 checksums.",
+   "phonemes": "ðə ɹɪlˈiːs wˈɜːkflQ ðˈɛn ɹˈʌnz ˈɔːl tˈɛsts ˌɒn wˈɪndQz, bˈɪldz ði ɪnstˈɔːlə and pˈɔːtəbᵊl .ˌiːˌɛksˈiː, and pˈʌblɪʃɪz ðˌɛm ˌɒn ðə ɡˌɪthˈʌb ɹɪlˈiːsɪz pˈAʤ wɪð ðə ʧˈAnʤlɒɡ sˈɛkʃᵊn and ˌɛsˌAʧˈA tˈuː fˈɪfti sˈɪks ʧˈɛksʌmz."
+  },
+  {
+   "text": "Version 0.13.0: a page for crashed tabs, a site info panel behind the lock in the address bar (certificate, what the site asked for, its cookies and data, and clearing them), tab search (Ctrl+Shift+A), and clearing browsing data over a time range.",
+   "phonemes": "vˈɜːʃᵊn zˈɪəɹQ θˌɜːtˈiːn zˈɪəɹQ: ɐ pˈAʤ fɔː kɹˈaʃt tˈabz, ɐ sˈIt ˈɪnfQ pˈanᵊl bɪhˈInd ðə lˈɒk ɪn ði ədɹˈɛs bˈɑː (sətˈɪfɪkət, wˌɒt ðə sˈIt ˈɑːskt fɔː, ɪts kˈʊkiz and dˈAtə, and klˈɪəɹɪŋ ðˌɛm), tˈab sˈɜːʧ (kəntɹˈQl plˈʌs ʃˈɪft plˈʌs ˈA), and klˈɪəɹɪŋ bɹˈWzɪŋ dˈAtə ˈQvə ɐ tˈIm ɹˈAnʤ."
+  },
+  {
+   "text": "Version 0.9.0: the shield opens a panel listing what was blocked on the page, the address bar completes sites inline, and the Bookmarks page's folder tree collapses and lets you drag folders.",
+   "phonemes": "vˈɜːʃᵊn zˈɪəɹQ nˈIn zˈɪəɹQ: ðə ʃˈiːld ˈQpᵊnz ɐ pˈanᵊl lˈɪstɪŋ wˌɒt wɒz blˈɒkt ˌɒn ðə pˈAʤ, ði ədɹˈɛs bˈɑː kəmplˈiːts sˈIts ˈɪnlIn, and ðə bˈʊkmɑːks pˈAʤɪz fˈQldə tɹˈiː kəlˈapsɪz and lˈɛts juː dɹˈaɡ fˈQldəz."
+  },
+  {
+   "text": "Tests run on GitHub Actions for every push.",
+   "phonemes": "tˈɛsts ɹˈʌn ˌɒn ɡˌɪthˈʌb ˈakʃᵊnz fɔː ˈɛvəɹi pˈʊʃ."
+  },
+  {
+   "text": "Right-click a tab and choose   Split with another tab   (then a tab, or New tab), press   Ctrl+Shift+L   for a new tab beside the one in use, or drag a tab over the page and drop it on the left or right half.",
+   "phonemes": "ɹˈIt—klˈɪk ɐ tˈab and ʧˈuːz splˈɪt wɪð ənˈʌðə tˈab (ðˈɛn ɐ tˈab, ɔː njˈuː tˈab), pɹˈɛs kəntɹˈQl plˈʌs ʃˈɪft plˈʌs ˈɛl fɔː ɐ njˈuː tˈab bɪsˈId ðə wˈʌn ɪn jˈuːs, ɔː dɹˈaɡ ɐ tˈab ˈQvə ðə pˈAʤ and dɹˈɒp ɪt ˌɒn ðə lˈɛft ɔː ɹˈIt hˈɑːf."
+  },
+  {
+   "text": "Each side's ⋯ menu has   Swap sides  ,   Even widths  ,   Open in its own tab   and   Close this side  .",
+   "phonemes": "ˈiːʧ sˈIdz  mˈɛnjuː haz swˈɒp sˈIdz , ˈiːvən wˈɪdθs , ˈQpən ɪn ɪts ˈQn tˈab and klˈQs ðɪs sˈId ."
+  },
+  {
+   "text": "In a window narrower than 760 pixels only the side in use is shown, with a switch to the other.",
+   "phonemes": "ɪn ɐ wˈɪndQ nˈaɹQwə ðən sˈɛvᵊn hˈʌndɹəd sˈɪksti pˈɪksᵊlz ˈQnli ðə sˈId ɪn jˈuːs ɪz ʃˈQn, wɪð ɐ swˈɪʧ tə ði ˈʌðə."
+  },
+  {
+   "text": "Right-click one for up to five suggestions and   Add to dictionary  .",
+   "phonemes": "ɹˈIt—klˈɪk wˈʌn fɔː ˌʌp tə fˈIv səʤˈɛsʧənz and ˈad tə dˈɪkʃənəɹi ."
+  },
+  {
+   "text": "Delete this day   removes a whole day, after asking on the page; while searching it removes only the pages found that day.",
+   "phonemes": "dɪlˈiːt ðɪs dˈA ɹɪmˈuːvz ɐ hˈQl dˈA, ˈɑːftə ˈaskɪŋ ˌɒn ðə pˈAʤ; wˌIl sˈɜːʧɪŋ ɪt ɹɪmˈuːvz ˈQnli ðə pˈAʤɪz fˈWnd ðˈat dˈA."
+  },
+  {
+   "text": "Never passwords, cookies, site data or recordings.",
+   "phonemes": "nˈɛvə pˈɑːswəːdz, kˈʊkiz, sˈIt dˈAtə ɔː ɹɪkˈɔːdɪŋz."
+  },
+  {
+   "text": "It shows dimmed in the tab strip, and opening it wakes it where it was: its history, scroll position and form contents come back.",
+   "phonemes": "ˌɪt ʃˈQz dˈɪmd ɪn ðə tˈab stɹˈɪp, and ˈQpᵊnɪŋ ɪt wˈAks ɪt wˌɛː ɪt wɒz: ɪts hˈɪstəɹi, skɹˈQl pəzˈɪʃᵊn and fˈɔːm kˈɒntɛnts kˈʌm bˈak."
+  },
+  {
+   "text": "Tab groups  : right-click a tab and   Add to a new group  , then name it and pick a colour.",
+   "phonemes": "tˈab ɡɹˈuːps : ɹˈIt—klˈɪk ɐ tˈab and ˈad tə ɐ njˈuː ɡɹˈuːp , ðˈɛn nˈAm ɪt and pˈɪk ɐ kˈʌlə."
+  },
+  {
+   "text": "Full-page screenshot  : Ctrl+Shift+F or ⋮ ›  Screenshot of the whole page  saves the whole page, top to bottom (up to 16,000 pixels), next to the other screenshots.",
+   "phonemes": "fˌʊlpˈAʤ skɹˈiːnʃɒt : kəntɹˈQl plˈʌs ʃˈɪft plˈʌs ˈɛf ɔː   skɹˈiːnʃɒt ɒv ðə hˈQl pˈAʤ sˈAvz ðə hˈQl pˈAʤ, tˈɒp tə bˈɒtəm (ˌʌp tə sˌɪkstˈiːn θˈWzᵊnd pˈɪksᵊlz), nˈɛkst tə ði ˈʌðə skɹˈiːnʃɒts."
+  },
+  {
+   "text": "The address bar keeps the page's address and the tab shows a warning mark.",
+   "phonemes": "ði ədɹˈɛs bˈɑː kˈiːps ðə pˈAʤɪz ədɹˈɛs and ðə tˈab ʃˈQz ɐ wˈɔːnɪŋ mˈɑːk."
+  },
+  {
+   "text": "Arrow keys choose, Enter goes to the tab, Ctrl+Delete closes it, Esc closes the list.",
+   "phonemes": "ˈaɹQ kˈiːz ʧˈuːz, ˈɛntə ɡˈQz tə ðə tˈab, kəntɹˈQl plˈʌs dɪlˈiːt klˈQzɪz ɪt, ˈɛsk klˈQzɪz ðə lˈɪst."
+  },
+  {
+   "text": "With a limit on, any download whose server can send parts is fetched by the browser's own reader, which keeps to the limit exactly; before, a fast connection could run well past it for a while.",
+   "phonemes": "wˌɪð ɐ lˈɪmɪt ˌɒn, ˈɛni dˈWnlQd hˌuːz sˈɜːvə kan sˈɛnd pˈɑːts ɪz fˈɛʧt bI ðə bɹˈWzəz ˈQn ɹˈiːdə, wˌɪʧ kˈiːps tə ðə lˈɪmɪt ɪɡzˈaktli; bɪfˈɔː, ɐ fˈɑːst kənˈɛkʃᵊn kʊd ɹˈʌn wˈɛl pˈɑːst ɪt fɔː ɐ wˌIl."
+  },
+  {
+   "text": "Choose the folder, and whether they start now, wait their turn in the queue, or start at a time you set.",
+   "phonemes": "ʧˈuːz ðə fˈQldə, and wˈɛðə ðA stˈɑːt nˈW, wˈAt ðɛː tˈɜːn ɪn ðə kjˈuː, ɔː stˈɑːt at ɐ tˈIm juː sˈɛt."
+  },
+  {
+   "text": "SHA-256 checksums  : give the checksum the site lists when adding a link, or paste it into a download's details.",
+   "phonemes": "ˌɛsˌAʧˈA tˈuː fˈɪfti sˈɪks ʧˈɛksʌmz : ɡˈɪv ðə ʧˈɛksʌm ðə sˈIt lˈɪsts wˌɛn ˈadɪŋ ɐ lˈɪŋk, ɔː pˈAst ɪt ˈɪntuː ɐ dˈWnlQdz dˈiːtAlz."
+  },
+  {
+   "text": "Faster downloads over several connections, a speed limit, and downloads marked as coming from the internet.",
+   "phonemes": "fˈɑːstə dˈWnlQdz ˈQvə sˈɛvəɹəl kənˈɛkʃᵊnz, ɐ spˈiːd lˈɪmɪt, and dˈWnlQdz mˈɑːkt az kˈʌmɪŋ fɹɒm ði ˈɪntənɛt."
+  },
+  {
+   "text": "If the server can't send parts, or anything about its answer doesn't match, the download stays on one connection as before.",
+   "phonemes": "ˌɪf ðə sˈɜːvə kˈɑːnt sˈɛnd pˈɑːts, ɔː ˈɛnɪθɪŋ əbˈWt ɪts ˈɑːnsə dˈʌzᵊnt mˈaʧ, ðə dˈWnlQd stˈAz ˌɒn wˈʌn kənˈɛkʃᵊn az bɪfˈɔː."
+  },
+  {
+   "text": "This includes the files the browser writes itself.",
+   "phonemes": "ðˌɪs ɪnklˈuːdz ðə fˈIlz ðə bɹˈWzə ɹˈIts ɪtsˈɛlf."
+  },
+  {
+   "text": "Downloads can be paused, resumed and retried.",
+   "phonemes": "dˈWnlQdz kan biː pˈɔːzd, ɹɪzjˈuːmd and ɹˈiːtɹId."
+  },
+  {
+   "text": "Pause all   and   Clear finished   act on the whole list.",
+   "phonemes": "pˈɔːz ˈɔːl and klˈiə fˈɪnɪʃt ˈakt ˌɒn ðə hˈQl lˈɪst."
+  },
+  {
+   "text": "Turn this off in Settings.",
+   "phonemes": "tˈɜːn ðɪs ˈɒf ɪn sˈɛtɪŋz."
+  },
+  {
+   "text": "A video button in the address bar counts the videos on the page; its panel saves the plain video files and says why the others can't be saved (streamed in pieces, or protected by the site).",
+   "phonemes": "ɐ vˈɪdɪQ bˈʌtᵊn ɪn ði ədɹˈɛs bˈɑː kˈWnts ðə vˈɪdɪQz ˌɒn ðə pˈAʤ; ɪts pˈanᵊl sˈAvz ðə plˈAn vˈɪdɪQ fˈIlz and sˈɛz wˌI ði ˈʌðəz kˈɑːnt biː sˈAvd (stɹˈiːmd ɪn pˈiːsɪz, ɔː pɹətˈɛktɪd bI ðə sˈIt)."
+  },
+  {
+   "text": "The panel's switch turns blocking off or on for the site (the shield used to do that at once), and   Allowed sites   opens Settings.",
+   "phonemes": "ðə pˈanᵊlz swˈɪʧ tˈɜːnz blˈɒkɪŋ ˈɒf ɔː ˌɒn fɔː ðə sˈIt (ðə ʃˈiːld jˈuːst tə dˈuː ðˈat at wˈʌns), and əlˈWd sˈIts ˈQpənz sˈɛtɪŋz."
+  },
+  {
+   "text": "Visited pages count only while history is on.",
+   "phonemes": "vˈɪzɪtɪd pˈAʤɪz kˈWnt ˈQnli wˌIl hˈɪstəɹi ɪz ˌɒn."
+  },
+  {
+   "text": "Bookmark menus that match the browser, dragging on the bookmarks bar, and a browser whose own pages no longer run as local files.",
+   "phonemes": "bˈʊkmɑːk mˈɛnjuːz ðat mˈaʧ ðə bɹˈWzə, dɹˈaɡɪŋ ˌɒn ðə bˈʊkmɑːks bˈɑː, and ɐ bɹˈWzə hˌuːz ˈQn pˈAʤɪz nˈQ lˈɒŋɡə ɹˈʌn az lˈQkᵊl fˈIlz."
+  },
+  {
+   "text": "Move to…   on the Bookmarks page opens a dialog with the folder tree (a folder cannot be moved into itself).",
+   "phonemes": "mˈuːv tuː… ˈɒn ðə bˈʊkmɑːks pˈAʤ ˈQpᵊnz ɐ dˈIəlɒɡ wɪð ðə fˈQldə tɹˈiː (ɐ fˈQldə kˈanɒt biː mˈuːvd ˈɪntuː ɪtsˈɛlf)."
+  },
+  {
+   "text": "The recordings list forgets the length and markers of files deleted or moved outside the browser.",
+   "phonemes": "ðə ɹɪkˈɔːdɪŋz lˈɪst fəɡˈɛts ðə lˈɛŋθ and mˈɑːkəz ɒv fˈIlz dɪlˈiːtɪd ɔː mˈuːvd ˌWtsˈId ðə bɹˈWzə."
+  },
+  {
+   "text": "Deleting a folder that still has bookmarks asks first.",
+   "phonemes": "dɪlˈiːtɪŋ ɐ fˈQldə ðat stˈɪl haz bˈʊkmɑːks ˈɑːsks fˈɜːst."
+  },
+  {
+   "text": "Import and export keep folders  , and imported bookmarks bring their icons.",
+   "phonemes": "ˈɪmpɔːt and ˈɛkspɔːt kˈiːp fˈQldəz , and ɪmpˈɔːtɪd bˈʊkmɑːks bɹˈɪŋ ðɛː ˈIkɒnz."
+  },
+  {
+   "text": "Screenshots open as images.",
+   "phonemes": "skɹˈiːnʃɒts ˈQpᵊn az ˈɪmɪʤɪz."
+  },
+  {
+   "text": "Markers are saved in the file as chapters that players such as VLC list (up to about 120 per file), and the player shows them as buttons that jump there.",
+   "phonemes": "mˈɑːkəz ɑː sˈAvd ɪn ðə fˈIl az ʧˈaptəz ðat plˈAəz sˈʌʧ az vˌiːˌɛlsˈiː lˈɪst (ˌʌp tʊ əbˈWt wˈʌn hˈʌndɹəd twˈɛnti pɜː fˈIl), and ðə plˈAə ʃˈQz ðˌɛm az bˈʌtnz ðat ʤˈʌmp ðˈɛː."
+  },
+  {
+   "text": "Trimmed and joined recordings are new files; the originals are never changed.",
+   "phonemes": "tɹˈɪmd and ʤˈYnd ɹɪkˈɔːdɪŋz ɑː njˈuː fˈIlz; ði əɹˈɪʤənᵊlz ɑː nˈɛvə ʧˈAnʤd."
+  },
+  {
+   "text": "Up to 1,000 bookmarks (was 200).",
+   "phonemes": "ˌʌp tə wˈʌn θˈWzᵊnd bˈʊkmɑːks (wɒz tˈuː hˈʌndɹəd)."
+  },
+  {
+   "text": "Automatic updates  : installed copies download new versions from GitHub Releases and install them when the browser closes; the portable .exe tells you about a new version and opens its download page.",
+   "phonemes": "ˌɔːtəmˈatɪk ˌʌpdˈAts : ɪnstˈɔːld kˈɒpiz dˈWnlQd njˈuː vˈɜːʃᵊnz fɹɒm ɡˌɪthˈʌb ɹɪlˈiːsɪz and ɪnstˈɔːl ðˌɛm wˌɛn ðə bɹˈWzə klˈQzɪz; ðə pˈɔːtəbᵊl .ˌiːˌɛksˈiː tˈɛlz juː əbˈWt ɐ njˈuː vˈɜːʃᵊn and ˈQpᵊnz ɪts dˈWnlQd pˈAʤ."
+  },
+  {
+   "text": "Starting the browser while it is already open brings the open window to the front, instead of doing nothing.",
+   "phonemes": "stˈɑːtɪŋ ðə bɹˈWzə wˌIl ɪt ɪz ɔːlɹˈɛdi ˈQpᵊn bɹˈɪŋz ði ˈQpᵊn wˈɪndQ tə ðə fɹˈʌnt, ɪnstˈɛd ɒv dˈuːɪŋ nˈʌθɪŋ."
+  },
+  {
+   "text": "Recordings now carry their length and a seek index, so video players show how long they are and can jump to any point.",
+   "phonemes": "ɹɪkˈɔːdɪŋz nˈW kˈaɹi ðɛː lˈɛŋθ and ɐ sˈiːk ˈɪndɛks, sˌQ vˈɪdɪQ plˈAəz ʃˈQ hˌW lˈɒŋ ðA ɑː and kan ʤˈʌmp tʊ ˈɛni pˈYnt."
+  },
+  {
+   "text": "A download renamed to a blocked type (such as .exe) in the Save dialog is cancelled, or deleted if it already finished.",
+   "phonemes": "ɐ dˈWnlQd ɹiːnˈAmd tə ɐ blˈɒkt tˈIp (sˈʌʧ az .ˌiːˌɛksˈiː) ɪn ðə sˈAv dˈIəlɒɡ ɪz kˈansᵊld, ɔː dɪlˈiːtɪd ɪf ɪt ɔːlɹˈɛdi fˈɪnɪʃt."
+  },
+  {
+   "text": "The History, Downloads, Recordings and Settings tab, which shows text from websites, can no longer control recording, tabs or navigation.",
+   "phonemes": "ðə hˈɪstəɹi, dˈWnlQdz, ɹɪkˈɔːdɪŋz and sˈɛtɪŋz tˈab, wˌɪʧ ʃˈQz tˈɛkst fɹɒm wˈɛbsIts, kan nˈQ lˈɒŋɡə kəntɹˈQl ɹɪkˈɔːdɪŋ, tˈabz ɔː nˌavɪɡˈAʃᵊn."
+  },
+  {
+   "text": "Closing the window while the browser is still starting no longer shows a \"JavaScript error occurred in the main process\" dialog.",
+   "phonemes": "klˈQzɪŋ ðə wˈɪndQ wˌIl ðə bɹˈWzə ɪz stˈɪl stˈɑːtɪŋ nˈQ lˈɒŋɡə ʃˈQz ɐ “ʤˈɑːvəskɹˌɪpt ˈɛɹə əkˈɜːd ɪn ðə mˈAn pɹˈQsɛs” dˈIəlɒɡ."
+  },
+  {
+   "text": "src/main/sandbox/web-preferences.js, src/main/app.js",
+   "phonemes": "ˌɛsˌɑːsˈiː slˈaʃ mˈAn slˈaʃ sˈandbɒks slˈaʃ wˈɛbpɹˈɛfɹənsɪz.ʤˌAˈɛs, ˌɛsˌɑːsˈiː slˈaʃ mˈAn slˈaʃ ˈap.ʤˌAˈɛs"
+  },
+  {
+   "text": "The internal tab cannot navigate or open windows, and a web address typed while it is active opens a new regular tab, so a website never runs with the bridge.",
+   "phonemes": "ði ɪntˈɜːnᵊl tˈab kˈanɒt nˈavɪɡAt ɔː ˈQpᵊn wˈɪndQz, and ɐ wˈɛb ədɹˈɛs tˈIpd wˌIl ɪt ɪz ˈaktɪv ˈQpᵊnz ɐ njˈuː ɹˈɛɡjʊlə tˈab, sˌQ ɐ wˈɛbsIt nˈɛvə ɹˈʌnz wɪð ðə bɹˈɪʤ."
+  },
+  {
+   "text": "src/main/sandbox/session-manager.js",
+   "phonemes": "ˌɛsˌɑːsˈiː slˈaʃ mˈAn slˈaʃ sˈandbɒks slˈaʃ sˈɛʃənmˈanɪʤə.ʤˌAˈɛs"
+  },
+  {
+   "text": "Camera, microphone, location, notifications and devices are denied.",
+   "phonemes": "kˈaməɹə, mˈIkɹəfQn, lQkˈAʃᵊn, nˌQtɪfɪkˈAʃᵊnz and dɪvˈIsɪz ɑː dˈɛniːd."
+  },
+  {
+   "text": "Downloads   Executable and script file types are refused.",
+   "phonemes": "dˈWnlQdz ˌɛksɪkjˈuːtəbᵊl and skɹˈɪpt fˈIl tˈIps ɑː ɹɪfjˈuːzd."
+  },
+  {
+   "text": "IPC   Every handler checks the sender is one of the browser's own pages (main frame, app://browser/ URL), that this page is allowed that call, and validates the arguments.",
+   "phonemes": "ˌIpˌiːsˈiː ˈɛvɹɪ hˈandlə ʧˈɛks ðə sˈɛndə ɪz wˈʌn ɒv ðə bɹˈWzəz ˈQn pˈAʤɪz (mˈAn fɹˈAm, ˈap:slˈaʃslaʃ bɹˈWzə slˈaʃ jˌuːˌɑːˈɛl), ðat ðɪs pˈAʤ ɪz əlˈWd ðat kˈɔːl, and vˈalɪdAts ði ˈɑːɡjʊmᵊnts."
+  },
+  {
+   "text": "src/main/recording/library.js",
+   "phonemes": "ˌɛsˌɑːsˈiː slˈaʃ mˈAn slˈaʃ ɹɪkˈɔːdɪŋ slˈaʃ lˈIbɹəɹi.ʤˌAˈɛs"
+  },
+  {
+   "text": "Ads and trackers   Requests on the EasyList and EasyPrivacy lists are cancelled in every web session (regular and private) before they leave the browser; the page itself is never blocked.",
+   "phonemes": "ˈadz and tɹˈakəz ɹɪkwˈɛsts ˌɒn ði ˌiːzilˈɪst and ˌiːzipɹˈɪvəsi lˈɪsts ɑː kˈansᵊld ɪn ˈɛvəɹi wˈɛb sˈɛʃᵊn (ɹˈɛɡjʊlə and pɹˈIvɪt) bɪfˈɔː ðA lˈiːv ðə bɹˈWzə; ðə pˈAʤ ɪtsˈɛlf ɪz nˈɛvə blˈɒkt."
+  },
+  {
+   "text": "The builds are not code-signed, so that hash and GitHub's HTTPS are what the update relies on; signing would add a publisher check.",
+   "phonemes": "ðə bˈɪldz ɑː nˌɒt kˌQdsˈInd, sˌQ ðat hˈaʃ and ɡˌɪthˈʌbz ˌAʧtˌiːtˌiːpˌiːˈɛs ɑː wˌɒt ði ˈʌpdAt ɹɪlˈIz ˌɒn; sˈInɪŋ wʊd ˈad ɐ pˈʌblɪʃə ʧˈɛk."
+  },
+  {
+   "text": "src/main/favicons.js, src/main/tabs.js",
+   "phonemes": "ˌɛsˌɑːsˈiː slˈaʃ mˈAn slˈaʃ fˈavɪkənz.ʤˌAˈɛs, ˌɛsˌɑːsˈiː slˈaʃ mˈAn slˈaʃ tˈabz.ʤˌAˈɛs"
+  },
+  {
+   "text": "src/main/split-view.js, src/main/tabs.js, src/main/window.js, src/renderer/split.js",
+   "phonemes": "ˌɛsˌɑːsˈiː slˈaʃ mˈAn slˈaʃ splˈɪtvjˈuː.ʤˌAˈɛs, ˌɛsˌɑːsˈiː slˈaʃ mˈAn slˈaʃ tˈabz.ʤˌAˈɛs, ˌɛsˌɑːsˈiː slˈaʃ mˈAn slˈaʃ wˈɪndQ.ʤˌAˈɛs, ˌɛsˌɑːsˈiː slˈaʃ ɹˈɛndəɹə slˈaʃ splˈɪt.ʤˌAˈɛs"
+  },
+  {
+   "text": "The consent allows one capture at a time and a capture must start within 15 seconds.",
+   "phonemes": "ðə kənsˈɛnt əlˈWz wˈʌn kˈapʧə at ɐ tˈIm and ɐ kˈapʧə mˈʌst stˈɑːt wɪðˈɪn fˌɪftˈiːn sˈɛkᵊndz."
+  },
+  {
+   "text": "Video and audio come only from the tab being recorded, never from other windows, other apps or the microphone.",
+   "phonemes": "vˈɪdɪQ and ˈɔːdɪQ kˈʌm ˈQnli fɹɒm ðə tˈab bˈiːɪŋ ɹɪkˈɔːdɪd, nˈɛvə fɹɒm ˈʌðə wˈɪndQz, ˈʌðə ˈaps ɔː ðə mˈIkɹəfQn."
+  },
+  {
+   "text": "Private tabs cannot be bookmarked.",
+   "phonemes": "pɹˈIvɪt tˈabz kˈanɒt biː bˈʊkmɑːkt."
+  },
+  {
+   "text": "The new tab page is web content with no bridge to the browser: its tiles travel in its address, and removing one sets  hide= on the page, which the main process acts on only for the browser's own new tab page.",
+   "phonemes": "ðə njˈuː tˈab pˈAʤ ɪz wˈɛb kˈɒntɛnt wɪð nˈQ bɹˈɪʤ tə ðə bɹˈWzə: ɪts tˈIlz tɹˈavᵊl ɪn ɪts ədɹˈɛs, and ɹɪmˈuːvɪŋ wˈʌn sˈɛts hˈId ˈiːkwᵊlz ˌɒn ðə pˈAʤ, wˌɪʧ ðə mˈAn pɹˈQsɛs ˈakts ˌɒn ˈQnli fɔː ðə bɹˈWzəz ˈQn njˈuː tˈab pˈAʤ."
+  },
+  {
+   "text": "Turning off \"Check for new versions\" in Settings stops these requests; a check you start yourself still runs.",
+   "phonemes": "tˈɜːnɪŋ ˈɒf “ʧˈɛk fɔː njˈuː vˈɜːʃᵊnz” ɪn sˈɛtɪŋz stˈɒps ðiːz ɹɪkwˈɛsts; ɐ ʧˈɛk juː stˈɑːt jɔːsˈɛlf stˈɪl ɹˈʌnz."
+  },
+  {
+   "text": "It does not protect against a bug in Chromium itself, so keep Electron updated.",
+   "phonemes": "ˌɪt dˈʌz nˌɒt pɹətˈɛkt əɡˈɛnst ɐ bˈʌɡ ɪn kɹˈQmɪəm ɪtsˈɛlf, sˌQ kˈiːp ɪlˈɛktɹɒn ˌʌpdˈAtɪd."
+  },
+  {
+   "text": "[ ] npm test and npm run smoke pass",
+   "phonemes": "( ) ˌɛnpˌiːˈɛm tˈɛst and ˌɛnpˌiːˈɛm ɹˈʌn smˈQk pˈɑːs"
+  },
+  {
+   "text": "Open an issue on the repository, or contact the maintainer directly for anything sensitive.",
+   "phonemes": "ˈQpᵊn ɐn ˈɪʃjuː ˌɒn ðə ɹɪpˈɒsɪtəɹi, ɔː kˈɒntakt ðə mAntˈAnə dɪɹˈɛktli fɔː ˈɛnɪθɪŋ sˈɛnsɪtɪv."
+  }
+ ],
+ "trial": [
+  {
+   "text": "The old lighthouse keeper climbed the stairs every evening, counting each step as he went.",
+   "phonemes": "ði ˈOld lˈIthˌWs kˈipəɹ klˈImd ðə stˈɛɹz ˈɛvəɹi ˈivnɪŋ, kˈWntɪŋ ˈiʧ stˈɛp æz hi wˈɛnt."
+  },
+  {
+   "text": "At the top, he lit the great lamp and watched its beam sweep across the dark water.",
+   "phonemes": "ˌæt ðə tˈɑp, hi lˈɪt ðə ɡɹˈAt lˈæmp ænd wˈɑʧt ɪts bˈim swˈip əkɹˈɔs ðə dˈɑɹk wˈɔTəɹ."
+  },
+  {
+   "text": "Ships passed safely through the night, their captains never knowing his name.",
+   "phonemes": "ʃˈɪps pˈæst sˈAfli θɹu ðə nˈIt, ðɛɹ kˈæptᵊnz nˈɛvəɹ nˈOɪŋ hɪz nˈAm."
+  },
+  {
+   "text": "In 1987, a storm knocked out the power for three days, but he kept the light burning with oil lamps.",
+   "phonemes": "ɪn nˌIntˈin ˈATi sˈɛvən, ɐ stˈɔɹm nˈɑkt ˈWt ðə pˈWəɹ fɔɹ θɹˈi dˈAz, bˌʌt hi kˈɛpt ðə lˈIt bˈɜɹnɪŋ wɪð ˈYl lˈæmps."
+  },
+  {
+   "text": "Years later, the town finally put up a small plaque: \"For the keeper, who never let the light go out.\"",
+   "phonemes": "jˈɪɹz lˈATəɹ, ðə tˈWn fˈInᵊli pˌʊt ˌʌp ɐ smˈɔl plˈæk: “fˌɔɹ ðə kˈipəɹ, hˌu nˈɛvəɹ lˈɛt ðə lˈIt ɡˌO ˈWt.”"
+  }
+ ]
+}

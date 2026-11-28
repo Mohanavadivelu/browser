@@ -12,6 +12,10 @@ const CLEAR_KINDS = new Set(['history', 'cookies', 'cache', 'downloads']);
 const BACKUP_PARTS = new Set(['bookmarks', 'settings', 'pinnedTabs', 'downloads', 'history']);
 const isTime = (value) => Number.isSafeInteger(value) && value >= 0;
 const SPLIT_SIDES = new Set(['left', 'right']);
+const SPEECH_MENUS = new Set(['speed', 'voice']);
+const SPEECH_INTRO = new Set(['download', 'windows', 'hide']);
+const SPEECH_READ = new Set(['page', 'selection', 'here']);
+const isSeq = (value) => Number.isSafeInteger(value) && value > 0;
 const isPlace = (value) => Number.isInteger(value) && value >= 0 && value <= 20000;
 const isId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(value);
 
@@ -70,6 +74,14 @@ const validators = {
   splitSide: (...args) => args.length === 1 && SPLIT_SIDES.has(args[0]),
   splitMenu: (...args) => args.length === 3 && SPLIT_SIDES.has(args[0]) && isPlace(args[1]) && isPlace(args[2]),
   ratio: (...args) => args.length === 1 && typeof args[0] === 'number' && Number.isFinite(args[0]) && args[0] >= 0 && args[0] <= 1,
+  // Read aloud: a sentence's number; that and why it failed; which of the player's menus and
+  // where; the first-use panel's answer; what to read; a voice's name.
+  seq: (...args) => args.length === 1 && isSeq(args[0]),
+  seqAndText: (...args) => args.length === 2 && isSeq(args[0]) && typeof args[1] === 'string' && args[1].length <= 300,
+  speechMenu: (...args) => args.length === 3 && SPEECH_MENUS.has(args[0]) && isPlace(args[1]) && isPlace(args[2]),
+  speechIntro: (...args) => args.length === 1 && SPEECH_INTRO.has(args[0]),
+  speechRead: (...args) => args.length === 0 || (args.length === 1 && SPEECH_READ.has(args[0])),
+  voiceId: (...args) => args.length === 1 && typeof args[0] === 'string' && /^[ab][fm]_[a-z]{2,12}$/.test(args[0]),
   // A place in a short list (the videos on a page).
   listIndex: (...args) => args.length === 1 && Number.isInteger(args[0]) && args[0] >= 0 && args[0] < 100,
   text: (...args) => args.length === 1 && typeof args[0] === 'string' && args[0].length <= 2048,
@@ -127,7 +139,7 @@ const validators = {
 };
 
 // The browser's own pages, by what they may do. Each channel names the pages allowed to call it.
-const ROLES = Object.freeze(['toolbar', 'indicator', 'find', 'library', 'split']);
+const ROLES = Object.freeze(['toolbar', 'indicator', 'find', 'library', 'split', 'player']);
 
 // Every IPC handler rejects unknown senders, pages that are not allowed that channel, and
 // malformed arguments before running. `senderRole(event)` returns one of ROLES, or null for

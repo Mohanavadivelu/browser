@@ -33,6 +33,7 @@
         <button class="reader-btn" id="reader" type="button" title="Reading mode" aria-label="Reading mode" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5C6.5 4.5 9.5 4.5 12 6c2.5-1.5 5.5-1.5 8-.5v13c-2.5-1-5.5-1-8 .5-2.5-1.5-5.5-1.5-8-.5z"></path><path d="M12 6v13"></path></svg>
         </button>
+        <button class="speak-btn" id="speak" type="button" aria-haspopup="dialog" hidden></button>
         <button class="shield" id="shield" type="button" hidden></button>
         <button class="star" id="star" type="button" title="Bookmark (Ctrl+D)">☆</button>
         <div class="notice" id="notice" role="status"></div>
@@ -99,6 +100,27 @@
     </div>
   </section>
   <section id="sitePanel" class="site-panel" role="dialog" aria-labelledby="siteTitle" hidden></section>
+  <section id="speechPanel" class="speech-panel" role="dialog" aria-labelledby="speechTitle" hidden>
+    <div class="speech-head">
+      <span class="speech-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12"></path><path d="M7 10l5 5 5-5"></path><path d="M5 21h14"></path></svg></span>
+      <div>
+        <h2 id="speechTitle">Natural voices</h2>
+        <p id="speechAbout"></p>
+      </div>
+    </div>
+    <div id="speechProgress" class="speech-progress" hidden>
+      <div class="speech-track"><span id="speechBar"></span></div>
+      <div class="speech-numbers"><span id="speechBytes"></span><span id="speechPercent"></span></div>
+    </div>
+    <p id="speechError" class="speech-error" role="alert" hidden></p>
+    <p id="speechNote" class="speech-note"></p>
+    <div class="speech-actions">
+      <button id="speechWindows" type="button">Use Windows voices</button>
+      <button id="speechCancel" type="button" hidden>Cancel download</button>
+      <button id="speechHide" type="button">Hide</button>
+      <button id="speechDownload" type="button" class="primary"></button>
+    </div>
+  </section>
   <section id="groupPanel" class="group-panel" role="dialog" aria-label="Tab group" hidden>
     <label class="group-field">Name
       <input id="groupName" type="text" maxlength="60" spellcheck="false" placeholder="Name this group">
@@ -138,6 +160,7 @@
   <script src="toolbar-shield.js"></script>
   <script src="toolbar-downloads.js"></script>
   <script src="toolbar-site.js"></script>
+  <script src="toolbar-speech.js"></script>
   <script src="toolbar-tabsearch.js"></script>
   <script src="toolbar-suggestions.js"></script>
   <script src="app.js"></script>
