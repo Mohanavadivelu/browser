@@ -179,8 +179,17 @@
           <span>Speed</span>
           <select id="speechSpeed"></select>
         </label>
-        <label class="check"><input id="speechHighlight" type="checkbox"> Highlight the sentence being read (in reading mode)</label>
+        <label class="check"><input id="speechHighlight" type="checkbox"> Highlight the sentence being read</label>
+        <div class="swatches" role="radiogroup" aria-label="Highlight colour">
+          <label class="swatch" for="speechColorBlue"><input id="speechColorBlue" type="radio" name="speechHighlightColor" value="blue"><span class="dot blue" aria-hidden="true"></span>Blue</label>
+          <label class="swatch" for="speechColorYellow"><input id="speechColorYellow" type="radio" name="speechHighlightColor" value="yellow"><span class="dot yellow" aria-hidden="true"></span>Yellow</label>
+          <label class="swatch" for="speechColorGreen"><input id="speechColorGreen" type="radio" name="speechHighlightColor" value="green"><span class="dot green" aria-hidden="true"></span>Green</label>
+        </div>
+        <label class="check"><input id="speechFollow" type="checkbox"> Scroll the page to keep up with the reading</label>
+        <p class="note check-note">It stops when you scroll yourself; "Back to reading" on the bar starts it again.</p>
         <label class="check"><input id="speechBackground" type="checkbox"> Keep reading when I switch to another tab</label>
+        <label class="check"><input id="speechFade" type="checkbox"> Fade out at the end of the sleep timer</label>
+        <p class="note check-note">Saved audio goes to your Downloads folder as WAV files (about 2.8 MB a minute), and is listed with your downloads.</p>
         <div class="field">
           <span>Voice (press ▶ to hear it)</span>
           <div id="speechVoices" class="voice-groups"></div>

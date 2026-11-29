@@ -313,6 +313,8 @@ function controller({ natural = true, fail = false } = {}) {
     canUseNatural: () => natural,
     collect: async () => ({ title: 'River', blocks: ['One. Two. Three.'], highlightable: true }),
     mark: (_contents, block, start, end) => marks.push([block, start, end]),
+    paint: async () => 'painted',
+    unpaint: () => {},
   });
   return { reader, sent, marks, speakCalls, tab, settings };
 }

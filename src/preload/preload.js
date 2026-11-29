@@ -45,6 +45,10 @@ contextBridge.exposeInMainWorld('browserApi', {
     ended: (seq) => invoke('speech:ended', seq),
     failed: (seq, message) => invoke('speech:failed', seq, String(message ?? '').slice(0, 300)),
     menu: (which, x, y) => invoke('speech:menu', which, Math.max(0, Math.round(x) || 0), Math.max(0, Math.round(y) || 0)),
+    follow: () => invoke('speech:follow'),
+    panel: (open) => invoke('speech:panel', open === true),
+    saveInfo: () => invoke('speech:save-info'),
+    save: (from) => invoke('speech:save', from),
     read: (mode) => (mode ? invoke('speech:read', mode) : invoke('speech:read')),
     intro: (choice) => invoke('speech:intro', choice),
     cancelDownload: () => invoke('speech:cancel-download'),
@@ -217,5 +221,6 @@ contextBridge.exposeInMainWorld('browserApi', {
   onSpeechPause: (callback) => subscribe('speech:pause', callback),
   onSpeechResume: (callback) => subscribe('speech:resume', callback),
   onSpeechStop: (callback) => subscribe('speech:stop', callback),
+  onSpeechFade: (callback) => subscribe('speech:fade', callback),
   onSpeechModel: (callback) => subscribe('settings:speech-changed', callback),
 });

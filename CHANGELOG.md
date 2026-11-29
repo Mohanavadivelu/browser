@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.18.0
+
+Read aloud, part 2: the highlight on every page, a sleep timer, and saving a page as audio.
+
+### New
+
+- **The sentence being read is highlighted on ordinary pages too**, not only in reading mode, in blue, yellow or green (Settings › Read aloud). The page scrolls to keep it in view; scroll somewhere else and it stops following, and **Back to reading** on the player scrolls back and follows again. Turn the scrolling off in Settings.
+- **Sleep timer**: the moon on the player stops reading after 5, 10, 15, 30 or 45 minutes or an hour, or **at the end of this paragraph**. While it runs, the moon shows the time left, and its menu can add 5 or 15 minutes. The time counts only while reading (pausing holds it). The voice fades out over the last ten seconds, then reading pauses rather than stops, so Play goes on from there.
+- **Save as audio**: the download arrow on the player saves the page, or the rest of it from the sentence being read, as a WAV file in your Downloads folder, with the voice and speed in use. It's made on this computer with the natural voices while you keep listening: the sentences you're hearing are always made first. The file shows in Downloads with its progress, Pause and Cancel, then Open and Show in folder, and is only given its name once complete. Windows voices can't be saved, and the button says so.
+
 ## 0.17.0
 
 Read aloud, with natural English voices that run on this computer.

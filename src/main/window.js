@@ -13,8 +13,9 @@ const NORMAL_CHROME_HEIGHT = TAB_BAR_HEIGHT + TOOLBAR_HEIGHT + BOOKMARKS_HEIGHT;
 const HOTZONE_HEIGHT = 6;
 const INDICATOR_SIZE = { width: 320, height: 34, margin: 8 };
 const FIND_SIZE = { width: 380, height: 46 };
-// The read aloud player: a bar at the bottom of the window (with room for its shadow).
-const PLAYER_SIZE = { width: 780, height: 80, margin: 10 };
+// The read aloud player: a bar at the bottom of the window (with room for its shadow), taller
+// while its Save as audio panel is open above it.
+const PLAYER_SIZE = { width: 780, height: 80, margin: 10, panel: 340 };
 const BACKGROUND = '#1a1b1e';
 
 function lockDown(contents) {
@@ -28,7 +29,7 @@ class BrowserWindow extends EventEmitter {
     super();
     this.mode = {
       fullscreen: false, htmlFullscreen: false, revealed: false, recording: false, findOpen: false, suggestionsHeight: 0,
-      bookmarksBar: true, playerOpen: false,
+      bookmarksBar: true, playerOpen: false, playerPanel: false,
     };
     this.contentViews = new Set();
     this.enteredFullscreenForHtml = false;
@@ -104,8 +105,17 @@ class BrowserWindow extends EventEmitter {
 
   // The read aloud player shows while something is being read.
   setPlayer(open) {
-    if (this.mode.playerOpen === open) return;
+    if (this.mode.playerOpen === open && (open || !this.mode.playerPanel)) return;
     this.mode.playerOpen = open;
+    if (!open) this.mode.playerPanel = false;
+    this.layout();
+  }
+
+  // The player's Save as audio panel needs room above the bar.
+  setPlayerPanel(open) {
+    const want = open && this.mode.playerOpen;
+    if (this.mode.playerPanel === want) return;
+    this.mode.playerPanel = want;
     this.layout();
   }
 
@@ -291,11 +301,13 @@ class BrowserWindow extends EventEmitter {
     this.player.setVisible(showPlayer);
     if (showPlayer) {
       const playerWidth = Math.min(PLAYER_SIZE.width, width - 2 * PLAYER_SIZE.margin);
+      const playerHeight = PLAYER_SIZE.height + (this.mode.playerPanel ? PLAYER_SIZE.panel : 0);
+      const playerTop = Math.max(top, height - playerHeight - PLAYER_SIZE.margin);
       this.player.setBounds({
         x: Math.round((width - playerWidth) / 2),
-        y: Math.max(top, height - PLAYER_SIZE.height - PLAYER_SIZE.margin),
+        y: playerTop,
         width: playerWidth,
-        height: PLAYER_SIZE.height,
+        height: Math.min(playerHeight, Math.max(PLAYER_SIZE.height, height - PLAYER_SIZE.margin - playerTop)),
       });
       this.win.contentView.addChildView(this.player);
     }

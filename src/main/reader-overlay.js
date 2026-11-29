@@ -58,7 +58,7 @@
     .sbr-content a { color: #2a62c9; }
     .sbr-dark .sbr-content a { color: #8ab4ff; }
     .sbr-content blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid rgba(127, 127, 127, .4); opacity: .9; }
-    ::highlight(sb-reading) { background-color: #fde7a6; color: #1f1b16; }
+    ::highlight(sb-reading) { background-color: rgba(76, 141, 255, 0.32); }
     @media print {
       .sbr-page { position: static; overflow: visible; background: #fff !important; color: #000 !important; }
       .sbr-bar { display: none; }
@@ -139,6 +139,7 @@
     close() {
       window.removeEventListener('keydown', onKey, true);
       if (typeof CSS !== 'undefined' && CSS.highlights) CSS.highlights.delete('sb-reading');
+      if (typeof reader.speechCleanup === 'function') reader.speechCleanup();
       reader.speech = null;
       host.remove();
       printStyle.remove();

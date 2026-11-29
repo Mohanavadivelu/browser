@@ -37,7 +37,8 @@ const { DarkPages } = require('./dark-pages');
 const { newTabTiles, hiddenFromHash, addHidden } = require('./new-tab');
 const { ModelStore } = require('./speech/model-store');
 const { SpeechService } = require('./speech/speech-service');
-const { ReadAloud } = require('./speech/read-aloud');
+const { ReadAloud, SLEEP_MINUTES } = require('./speech/read-aloud');
+const { createSpeechSave } = require('./speech/speech-save');
 const { VOICES, voiceById } = require('./speech/voices');
 const { ZoomController } = require('./zoom');
 const { createShortcutHandler } = require('./shortcuts');
@@ -383,6 +384,10 @@ async function start(options = {}) {
     canUseNatural: () => settings.data.speechEngine === 'natural' && speechStore.ready,
     notify: (text, kind) => notify(text, kind),
   });
+  // Save as audio: into the downloads folder, listed with the downloads.
+  const speechSave = createSpeechSave({
+    readAloud, engine: speech, downloads, tabs, settings, folder: () => defaultDownloadDir, notify: (text, kind) => notify(text, kind),
+  });
   const speechState = () => ({
     ...readAloud.state(),
     voiceName: voiceById(readAloud.voice)?.name ?? '',
@@ -505,11 +510,12 @@ async function start(options = {}) {
   whenDone.on('change', (state) => broadcastToLibrary('downloads:when-done', state));
 
   let downloadTimer = null;
-  downloads.on('started', (entry) => notify(`Downloading ${entry.filename}…`));
+  downloads.on('started', (entry) => { if (!entry.made) notify(`Downloading ${entry.filename}…`); });
   downloads.on('completed', (entry) => {
-    // Marked (or not) before anything can open it.
-    setInternetMark(entry.path, settings.data.markOfTheWeb);
-    notify(`Download complete: ${entry.filename}`);
+    // Marked (or not) before anything can open it. Audio the browser made itself didn't come
+    // from the internet.
+    if (!entry.made) setInternetMark(entry.path, settings.data.markOfTheWeb);
+    notify(entry.made ? `Audio saved: ${entry.filename}` : `Download complete: ${entry.filename}`);
     if (entry.openWhenDone) openDownload(entry.id);
   });
   downloads.on('change', () => {
@@ -610,11 +616,37 @@ async function start(options = {}) {
       settings.update({ speechAsked: true });
       pushState();
     },
-    // The player's speed and voice menus.
+    // The Save as audio panel above the bar, what it shows, and starting the file.
+    speechPanel: (open) => host.setPlayerPanel(open),
+    speechSaveInfo: () => speechSave.info(),
+    speechSave: (from) => {
+      const result = speechSave.save(from);
+      if (result.ok) host.setPlayerPanel(false);
+      return result;
+    },
+    // The player's speed, voice and sleep timer menus.
     speechMenu: (which, x, y) => {
       const at = player.getBounds();
       let template;
-      if (which === 'speed') {
+      if (which === 'sleep') {
+        const sleep = readAloud.sleepState();
+        const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+        const minutes = (n) => (n === 60 ? '1 hour' : `${n} minutes`);
+        template = [
+          { label: sleep?.kind === 'time' ? `Stops in ${clock(sleep.secondsLeft)}` : 'Stop reading in', enabled: false },
+          ...(sleep?.kind === 'time' ? [
+            { label: 'Add 5 minutes', click: () => readAloud.setSleep({ add: 5 }) },
+            { label: 'Add 15 minutes', click: () => readAloud.setSleep({ add: 15 }) },
+          ] : []),
+          { type: 'separator' },
+          { label: 'Off', type: 'radio', checked: !sleep, click: () => readAloud.setSleep(0) },
+          ...SLEEP_MINUTES.map((n) => ({
+            label: minutes(n), type: 'radio', checked: sleep?.kind === 'time' && sleep.minutes === n, click: () => readAloud.setSleep(n),
+          })),
+          { type: 'separator' },
+          { label: 'At the end of this paragraph', type: 'radio', checked: sleep?.kind === 'block', click: () => readAloud.setSleep('block') },
+        ];
+      } else if (which === 'speed') {
         template = SPEECH_SPEEDS.map((speed) => ({
           label: `${Number.isInteger(speed) ? speed.toFixed(1) : speed}×${speed === 1 ? ' (normal)' : ''}`,
           type: 'radio',

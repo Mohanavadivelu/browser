@@ -193,6 +193,9 @@ function renderSpeech(settings) {
     key: String(speed), label: `${Number.isInteger(speed) ? speed.toFixed(1) : speed}×${speed === 1 ? ' (normal)' : ''}`,
   })), String(settings.speechSpeed));
   $('speechHighlight').checked = settings.speechHighlight;
+  for (const radio of document.querySelectorAll('input[name="speechHighlightColor"]')) radio.checked = radio.value === settings.speechHighlightColor;
+  $('speechFollow').checked = settings.speechFollow;
+  $('speechFade').checked = settings.speechFade;
   $('speechBackground').checked = settings.speechBackground;
   const groups = $('speechVoices');
   groups.replaceChildren();
@@ -235,6 +238,11 @@ function bindSpeech() {
   $('speechSpeed').addEventListener('change', () => saveSetting({ speechSpeed: Number($('speechSpeed').value) }));
   $('speechHighlight').addEventListener('change', () => saveSetting({ speechHighlight: $('speechHighlight').checked }));
   $('speechBackground').addEventListener('change', () => saveSetting({ speechBackground: $('speechBackground').checked }));
+  for (const radio of document.querySelectorAll('input[name="speechHighlightColor"]')) {
+    radio.addEventListener('change', () => { if (radio.checked) saveSetting({ speechHighlightColor: radio.value }); });
+  }
+  $('speechFollow').addEventListener('change', () => saveSetting({ speechFollow: $('speechFollow').checked }));
+  $('speechFade').addEventListener('change', () => saveSetting({ speechFade: $('speechFade').checked }));
   $('speechWordForm').addEventListener('submit', (event) => {
     event.preventDefault();
     const word = $('speechWord').value.trim();

@@ -114,7 +114,30 @@ function formatLeft(entry) {
   return `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min left`;
 }
 
+// A page saved as audio by read aloud: how far the making has got, rather than bytes.
+function madeStatus(entry) {
+  const making = entry.making;
+  const where = making ? `sentence ${Math.min(making.done + 1, making.count)} of ${making.count}` : '';
+  switch (entry.state) {
+    case 'progressing': {
+      const parts = ['Making audio', where];
+      if (making?.secondsLeft) parts.push(making.secondsLeft < 60 ? `${making.secondsLeft} s left` : `about ${Math.round(making.secondsLeft / 60)} min left`);
+      return parts.filter(Boolean).join(' · ');
+    }
+    case 'paused': return ['Paused', where].filter(Boolean).join(' · ');
+    case 'interrupted': return `The audio wasn't finished${entry.error ? `: ${entry.error}` : ''}`;
+    case 'completed': {
+      if (entry.missing) return 'The file was moved or deleted';
+      return ['Audio', entry.note, formatBytes(entry.received), new Date(entry.finishedAt || entry.startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })]
+        .filter(Boolean).join(' · ');
+    }
+    case 'cancelled': return 'Cancelled';
+    default: return entry.state;
+  }
+}
+
 function downloadStatus(entry) {
+  if (entry.made) return madeStatus(entry);
   const done = formatBytes(entry.received);
   const size = entry.total > 0 ? `${done} of ${formatBytes(entry.total)}` : done;
   const percent = entry.total > 0 ? Math.floor((entry.received / entry.total) * 100) : null;
@@ -269,7 +292,8 @@ function buildDownloadRow(entry) {
   const main = element('div', 'main');
   const name = element('div', 'name', entry.filename);
   name.title = entry.filename;
-  if (entry.kind !== 'file') name.append(element('span', 'kind', ` · saved ${entry.kind}`));
+  if (entry.made) name.append(element('span', 'kind', ' · read aloud'));
+  else if (entry.kind !== 'file') name.append(element('span', 'kind', ` · saved ${entry.kind}`));
   const meta = element('div', `meta ${entry.state}`);
   main.append(name, meta);
   let bar = null;

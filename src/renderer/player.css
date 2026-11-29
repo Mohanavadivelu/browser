@@ -1,12 +1,13 @@
-:root { --bar: #292a2d; --border: #3c3d42; --text: #e8eaed; --muted: #9aa0a6; --accent: #4c8dff; --chip: #4a4b50; --track: #3c3d42; }
+:root { --bar: #292a2d; --border: #3c3d42; --text: #e8eaed; --muted: #9aa0a6; --accent: #4c8dff; --chip: #4a4b50; --track: #3c3d42; --on: #26334d; --on-text: #c6d8ff; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; font-family: "Segoe UI", system-ui, sans-serif; color: var(--text); user-select: none; }
-.bar { position: absolute; left: 6px; right: 6px; bottom: 8px; display: flex; align-items: center; gap: 12px; box-sizing: border-box; height: 64px; padding: 0 12px 0 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--bar); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+.bar { position: absolute; left: 6px; right: 6px; bottom: 8px; display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 64px; padding: 0 12px 0 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--bar); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
 button { display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: none; border-radius: 50%; background: none; color: var(--text); cursor: pointer; }
 button:hover { background: #3a3b40; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button:disabled { color: #6f7378; cursor: default; background: none; }
 button svg { width: 18px; height: 18px; fill: currentColor; }
-button svg .stroke { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+button svg .stroke { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 button.main { width: 46px; height: 46px; background: var(--accent); color: #fff; }
 button.main:hover { background: #3b78e7; }
 button.main svg { width: 20px; height: 20px; }
@@ -16,10 +17,36 @@ button.main svg { width: 20px; height: 20px; }
 .where { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .progress { position: relative; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
 .progress span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--accent); transition: width .25s; }
-button.chip { width: auto; height: 30px; padding: 0 10px; border: 1px solid var(--chip); border-radius: 15px; font: 600 12px "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-button.chip.voice { display: flex; gap: 8px; padding: 0 10px 0 4px; font-weight: 400; }
+button.chip { display: flex; gap: 6px; width: auto; height: 30px; padding: 0 10px; border: 1px solid var(--chip); border-radius: 15px; font: 600 12px "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+button.chip svg { width: 15px; height: 15px; }
+button.chip.voice { gap: 8px; padding: 0 10px 0 4px; font-weight: 400; }
 button.chip.voice.windows { border-style: dashed; border-color: #6f7378; }
+button.on, button.on:hover { border-color: var(--accent); background: var(--on); color: var(--on-text); }
 .badge { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #3b4b68; color: #c6d8ff; font-size: 11px; font-weight: 700; }
 .windows .badge { background: #3a3b40; color: #bdc1c6; }
+/* The sleep timer: a moon, or a chip with the time left. */
+button.timer.set { display: flex; gap: 6px; width: auto; height: 30px; padding: 0 10px; border: 1px solid var(--accent); border-radius: 15px; background: var(--on); color: var(--on-text); font: 600 12px "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+button.timer.set svg { width: 15px; height: 15px; }
+button.dim { color: #6f7378; }
 #stop { width: 32px; height: 32px; color: var(--muted); }
-@media (max-width: 560px) { #voiceName, .where { display: none; } }
+
+/* Save as audio: a panel above the bar, under its button. */
+.panel { position: absolute; right: 50px; bottom: 82px; width: 400px; max-width: calc(100% - 64px); box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--bar); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); font-size: 13px; user-select: text; }
+.panel[hidden] { display: none; }
+.panel h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.panel-title { color: #bdc1c6; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choices { display: flex; flex-direction: column; gap: 8px; }
+.choices label { display: flex; align-items: center; gap: 8px; }
+.choices input { margin: 0; accent-color: var(--accent); }
+.facts { display: grid; grid-template-columns: 76px 1fr; row-gap: 5px; margin: 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.panel-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.panel-note[hidden] { display: none; }
+.panel-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+button.text { width: auto; height: auto; padding: 7px 14px; border-radius: 6px; background: #3a3b40; font: 13px "Segoe UI", system-ui, sans-serif; }
+button.text:hover { background: #4a4b50; }
+button.text.primary { background: var(--accent); color: #fff; }
+button.text.primary:hover { background: #3b78e7; }
+@media (max-width: 640px) { #voiceName, .where { display: none; } }
+@media (max-width: 480px) { #back { display: none; } }

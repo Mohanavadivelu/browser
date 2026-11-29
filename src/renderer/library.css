@@ -269,3 +269,14 @@ code { padding: 5px 9px; border-radius: 6px; background: var(--bg); font-size: 1
 .voice-meta { font-size: 11px; color: var(--muted); }
 .word-form { margin-top: 8px; }
 .word-form input { width: 180px; }
+/* Settings > Read aloud: the highlight's colour, and the notes under some choices. */
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 14px 26px; }
+.swatch { position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border: 1px solid var(--border); border-radius: 14px; font-size: 13px; cursor: pointer; }
+.swatch:has(input:checked) { border-color: var(--accent); background: #26334d; }
+.swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.swatch input { position: absolute; opacity: 0; pointer-events: none; }
+.swatch .dot { width: 14px; height: 14px; border-radius: 50%; }
+.swatch .dot.blue { background: #4c8dff; }
+.swatch .dot.yellow { background: #f5c542; }
+.swatch .dot.green { background: #34c38f; }
+.check-note { margin: -8px 0 12px 26px; font-size: 12px; }

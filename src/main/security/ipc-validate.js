@@ -12,7 +12,8 @@ const CLEAR_KINDS = new Set(['history', 'cookies', 'cache', 'downloads']);
 const BACKUP_PARTS = new Set(['bookmarks', 'settings', 'pinnedTabs', 'downloads', 'history']);
 const isTime = (value) => Number.isSafeInteger(value) && value >= 0;
 const SPLIT_SIDES = new Set(['left', 'right']);
-const SPEECH_MENUS = new Set(['speed', 'voice']);
+const SPEECH_MENUS = new Set(['speed', 'voice', 'sleep']);
+const SPEECH_SAVE = new Set(['page', 'here']);
 const SPEECH_INTRO = new Set(['download', 'windows', 'hide']);
 const SPEECH_READ = new Set(['page', 'selection', 'here']);
 const isSeq = (value) => Number.isSafeInteger(value) && value > 0;
@@ -81,6 +82,8 @@ const validators = {
   speechMenu: (...args) => args.length === 3 && SPEECH_MENUS.has(args[0]) && isPlace(args[1]) && isPlace(args[2]),
   speechIntro: (...args) => args.length === 1 && SPEECH_INTRO.has(args[0]),
   speechRead: (...args) => args.length === 0 || (args.length === 1 && SPEECH_READ.has(args[0])),
+  // Save as audio: the whole page, or from the sentence being read.
+  speechSave: (...args) => args.length === 1 && SPEECH_SAVE.has(args[0]),
   voiceId: (...args) => args.length === 1 && typeof args[0] === 'string' && /^[ab][fm]_[a-z]{2,12}$/.test(args[0]),
   // A place in a short list (the videos on a page).
   listIndex: (...args) => args.length === 1 && Number.isInteger(args[0]) && args[0] >= 0 && args[0] < 100,

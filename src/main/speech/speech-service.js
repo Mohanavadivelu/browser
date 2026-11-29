@@ -19,7 +19,10 @@ class SpeechService extends EventEmitter {
     this.child = null;
     this.nextId = 1;
     this.pending = new Map();
-    this.queue = Promise.resolve();
+    // Requests waiting for the engine: reading comes first, saving a page as audio after it.
+    /** @type {Array<{ message: object, low: boolean, resolve: (value: any) => void, reject: (error: any) => void }>} */
+    this.waiting = [];
+    this.busy = false;
     /** @type {NodeJS.Timeout | undefined} */
     this.idleTimer = undefined;
   }
@@ -62,25 +65,46 @@ class SpeechService extends EventEmitter {
     });
   }
 
-  // One request after another (the engine does one sentence at a time anyway).
-  request(message) {
+  // One request after another (the engine does one sentence at a time anyway). A `low` one
+  // (a page being saved as audio) waits while any other is waiting.
+  request(message, { low = false } = {}) {
     clearTimeout(this.idleTimer);
-    const run = this.queue.then(() => this.send(message));
-    this.queue = run.catch(() => {});
-    run.finally(() => this.scheduleIdle()).catch(() => {});
+    const run = new Promise((resolve, reject) => {
+      this.waiting.push({ message, low, resolve, reject });
+    });
+    this.next();
     return run;
+  }
+
+  next() {
+    if (this.busy || !this.waiting.length) return;
+    let at = this.waiting.findIndex((request) => !request.low);
+    if (at < 0) at = 0;
+    const [request] = this.waiting.splice(at, 1);
+    this.busy = true;
+    let sent;
+    try {
+      sent = this.send(request.message);
+    } catch (error) {
+      sent = Promise.reject(error);
+    }
+    sent.then(request.resolve, request.reject).finally(() => {
+      this.busy = false;
+      if (this.waiting.length) this.next();
+      else this.scheduleIdle();
+    });
   }
 
   scheduleIdle() {
     clearTimeout(this.idleTimer);
-    if (this.pending.size) return;
+    if (this.pending.size || this.waiting.length || this.busy) return;
     this.idleTimer = setTimeout(() => this.release(), this.idleMs);
     this.idleTimer.unref?.();
   }
 
-  // Audio for a sentence: { samples: Float32Array, sampleRate, phonemes }.
-  async speak(text, { voice, speed, pronunciations = [] }) {
-    const result = await this.request({ type: 'speak', text, voice, speed, pronunciations });
+  // Audio for a sentence: { samples: Float32Array, sampleRate, phonemes }. `low`: after reading.
+  async speak(text, { voice, speed, pronunciations = [], low = false }) {
+    const result = await this.request({ type: 'speak', text, voice, speed, pronunciations }, { low });
     return { samples: result.samples, sampleRate: result.sampleRate, phonemes: result.phonemes };
   }
 

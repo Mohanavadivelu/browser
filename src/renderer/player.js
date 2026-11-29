@@ -7,13 +7,20 @@ const api = window.browserApi;
 const $ = (id) => document.getElementById(id);
 
 let state = null;
+let stateAt = 0; // when the state came, for the sleep timer's countdown
 let context = null;
+let gain = null; // the natural voices' volume, which the sleep timer fades
 let source = null;
 let current = null; // { seq, kind }
 let simulated = null; // { seq, timer, left, startedAt } in tests: no sound device is needed
+let panelInfo = null;
 
 function audioContext() {
-  context ??= new AudioContext();
+  if (!context) {
+    context = new AudioContext();
+    gain = context.createGain();
+    gain.connect(context.destination);
+  }
   return context;
 }
 
@@ -41,9 +48,9 @@ function windowsVoice() {
   return voices.find((v) => /^en[-_]US/i.test(v.lang) && v.localService) ?? voices.find((v) => /^en/i.test(v.lang)) ?? null;
 }
 
-function simulate(seq, seconds) {
+function simulate(seq, seconds, paused) {
   simulated = { seq, left: seconds * 1000 / state.simulate, startedAt: Date.now(), timer: null };
-  if (!state.paused) simulated.timer = setTimeout(() => finished(seq), simulated.left);
+  if (!paused) simulated.timer = setTimeout(() => finished(seq), simulated.left);
 }
 
 async function play(item) {
@@ -51,7 +58,7 @@ async function play(item) {
   current = { seq: item.seq, kind: item.kind };
   if (state?.simulate) {
     const seconds = item.kind === 'audio' ? item.samples.length / item.sampleRate : item.text.length / 15;
-    simulate(item.seq, seconds);
+    simulate(item.seq, seconds, item.paused);
     return;
   }
   if (item.kind === 'audio') {
@@ -60,11 +67,12 @@ async function play(item) {
     buffer.copyToChannel(item.samples, 0);
     source = ctx.createBufferSource();
     source.buffer = buffer;
-    source.connect(ctx.destination);
+    source.connect(gain);
     source.onended = () => finished(item.seq);
-    source.start();
+    // Paused (by the sleep timer at the end of a paragraph, say): not a sound until resumed.
     if (item.paused) await ctx.suspend();
     else if (ctx.state === 'suspended') await ctx.resume();
+    if (current?.seq === item.seq) source.start();
     return;
   }
   const synth = window.speechSynthesis;
@@ -105,14 +113,55 @@ function resume() {
   window.speechSynthesis?.resume();
 }
 
+// The sleep timer's last seconds: the natural voice fades out (seconds 0: back to full). The
+// fade follows the sound's own clock, so it holds while reading is paused.
+function fade(seconds) {
+  if (!gain && !(seconds > 0)) return;
+  if (!gain) audioContext();
+  const now = context.currentTime;
+  gain.gain.cancelScheduledValues(now);
+  gain.gain.setValueAtTime(seconds > 0 ? gain.gain.value : 1, now);
+  if (seconds > 0) gain.gain.linearRampToValueAtTime(0, now + seconds);
+}
+
 // ---------- The controls ----------
 const minutes = (seconds) => (seconds < 60 ? `${Math.max(1, seconds)} s left` : `about ${Math.round(seconds / 60)} min left`);
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
+function sleepSecondsLeft() {
+  const sleep = state?.sleep;
+  if (sleep?.kind !== 'time') return 0;
+  const passed = sleep.running ? Math.floor((Date.now() - stateAt) / 1000) : 0;
+  return Math.max(0, sleep.secondsLeft - passed);
+}
+
+function renderSleep() {
+  const sleep = state?.sleep;
+  const button = $('sleep');
+  button.classList.toggle('set', Boolean(sleep));
+  if (!sleep) {
+    $('sleepText').textContent = '';
+    button.setAttribute('aria-label', 'Sleep timer: off. Set');
+  } else if (sleep.kind === 'block') {
+    $('sleepText').textContent = 'End of paragraph';
+    button.setAttribute('aria-label', 'Sleep timer: at the end of this paragraph. Change');
+  } else {
+    const left = sleepSecondsLeft();
+    $('sleepText').textContent = clock(left);
+    button.setAttribute('aria-label', `Sleep timer: ${Math.floor(left / 60)} minutes ${left % 60} seconds left. Change`);
+  }
+}
 
 function render() {
-  if (!state?.active) return;
+  if (!state?.active) {
+    closePanel();
+    return;
+  }
   $('title').textContent = state.title || (state.source === 'page' ? 'This page' : 'Selected text');
   const where = `Sentence ${state.index + 1} of ${state.count}`;
-  $('where').textContent = state.preparing ? `${where} · preparing the voice…` : `${where} · ${minutes(state.secondsLeft)}`;
+  let line = state.preparing ? `${where} · preparing the voice…` : `${where} · ${minutes(state.secondsLeft)}`;
+  if (state.paused && state.sleptByTimer) line = `Paused by the sleep timer · ${where}`;
+  $('where').textContent = line;
   $('done').style.width = `${state.count ? Math.round((state.index / state.count) * 100) : 0}%`;
   $('previous').disabled = state.index === 0;
   $('next').disabled = state.index + 1 >= state.count;
@@ -127,30 +176,101 @@ function render() {
   $('voiceBadge').textContent = windows ? 'W' : (state.voiceName || 'H')[0];
   $('voiceName').textContent = windows ? 'Windows voice' : state.voiceName;
   $('voice').setAttribute('aria-label', windows ? 'Voice: a Windows voice. Change' : `Voice: ${state.voiceName}. Change`);
+  $('back').hidden = !state.away;
+  $('save').classList.toggle('dim', !state.canSave);
+  $('save').title = state.canSave ? 'Save as audio' : 'Saving as audio needs a natural voice — download them in Settings';
+  $('save').setAttribute('aria-label', state.canSave ? 'Save as audio' : 'Save as audio (needs a natural voice)');
+  renderSleep();
+  if (!$('panel').hidden) refreshPanel();
 }
+
+// ---------- Save as audio ----------
+const megabytes = (bytes) => (bytes < 1024 * 1024 ? 'under 1 MB' : `about ${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`);
+const length = (seconds) => (seconds < 60 ? 'under a minute of audio' : `about ${Math.round(seconds / 60)} min of audio`);
+
+function renderPanel() {
+  const info = panelInfo;
+  if (!info) return;
+  $('panelTitle').textContent = info.title || 'This page';
+  $('panelForm').hidden = !info.canSave;
+  $('panelUnavailable').hidden = info.canSave;
+  $('panelSave').hidden = !info.canSave;
+  $('panelCancel').textContent = info.canSave ? 'Cancel' : 'Close';
+  $('fromHereText').textContent = `From the sentence being read (${info.index + 1} of ${info.count})`;
+  $('fromHere').disabled = info.index === 0;
+  if (info.index === 0) $('fromPage').checked = true;
+  const chosen = $('fromHere').checked ? info.here : info.page;
+  $('factVoice').textContent = `${info.voiceName}, at ${Number.isInteger(info.speed) ? info.speed.toFixed(1) : info.speed}×`;
+  $('factLength').textContent = length(chosen.seconds);
+  $('factFile').textContent = `WAV, ${megabytes(chosen.bytes)}`;
+  const making = chosen.makeSeconds === null ? '' : ` It takes ${chosen.makeSeconds < 60 ? 'under a minute' : `about ${Math.round(chosen.makeSeconds / 60)} min`}.`;
+  $('panelNote').textContent = `Made on this computer with the natural voice. Reading carries on while it’s made.${making}`;
+}
+
+async function refreshPanel() {
+  panelInfo = await api.speech.saveInfo();
+  if (!panelInfo) closePanel();
+  else renderPanel();
+}
+
+async function openPanel() {
+  await api.speech.panel(true);
+  $('panel').hidden = false;
+  await refreshPanel();
+  (panelInfo?.canSave ? $('panelSave') : $('panelCancel')).focus();
+}
+
+function closePanel() {
+  if ($('panel').hidden) return;
+  $('panel').hidden = true;
+  panelInfo = null;
+  api.speech.panel(false);
+}
+
+$('save').addEventListener('click', () => ($('panel').hidden ? openPanel() : closePanel()));
+$('panelCancel').addEventListener('click', () => closePanel());
+$('panelSave').addEventListener('click', async () => {
+  const result = await api.speech.save($('fromHere').checked ? 'here' : 'page');
+  if (result?.ok) {
+    $('panel').hidden = true;
+    panelInfo = null;
+  }
+});
+for (const radio of [$('fromPage'), $('fromHere')]) radio.addEventListener('change', () => renderPanel());
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !$('panel').hidden) closePanel();
+});
+// A click beside the panel (the empty room above the bar) closes it.
+document.addEventListener('pointerdown', (event) => {
+  if (!$('panel').hidden && !event.target.closest('.panel') && !event.target.closest('#save')) closePanel();
+});
 
 $('toggle').addEventListener('click', () => api.speech.toggle());
 $('previous').addEventListener('click', () => api.speech.previous());
 $('next').addEventListener('click', () => api.speech.next());
 $('stop').addEventListener('click', () => api.speech.stop());
-for (const which of ['speed', 'voice']) {
+$('back').addEventListener('click', () => api.speech.follow());
+for (const which of ['speed', 'voice', 'sleep']) {
   $(which).addEventListener('click', () => {
     const box = $(which).getBoundingClientRect();
     api.speech.menu(which, Math.round(box.left), Math.round(box.top));
   });
 }
 
-api.onSpeechState((next) => {
+function setState(next) {
   state = next;
+  stateAt = Date.now();
   render();
-});
+}
+
+api.onSpeechState((next) => setState(next));
 api.onSpeechPlay((item) => play(item));
 api.onSpeechPause(() => pause());
 api.onSpeechResume(() => resume());
 api.onSpeechStop(() => halt());
-api.speech.state().then((initial) => {
-  state = initial;
-  render();
-});
+api.onSpeechFade(({ seconds }) => fade(seconds));
+api.speech.state().then((initial) => setState(initial));
+// The sleep timer counts down on the bar.
+setInterval(() => { if (state?.sleep?.kind === 'time' && state.sleep.running) renderSleep(); }, 1000);
 // The voices list fills in a moment after the page loads.
 window.speechSynthesis?.getVoices();

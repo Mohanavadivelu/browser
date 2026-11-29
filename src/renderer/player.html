@@ -7,6 +7,28 @@
   <link rel="stylesheet" href="player.css">
 </head>
 <body>
+  <div id="panel" class="panel" role="dialog" aria-labelledby="panelHeading" hidden>
+    <h2 id="panelHeading">Save as audio</h2>
+    <div id="panelTitle" class="panel-title"></div>
+    <div id="panelForm">
+      <div class="choices" role="radiogroup" aria-label="What to save">
+        <label for="fromPage"><input id="fromPage" type="radio" name="from" value="page" checked> The whole page</label>
+        <label for="fromHere"><input id="fromHere" type="radio" name="from" value="here"> <span id="fromHereText">From the sentence being read</span></label>
+      </div>
+      <dl class="facts">
+        <dt>Voice</dt><dd id="factVoice"></dd>
+        <dt>Length</dt><dd id="factLength"></dd>
+        <dt>File</dt><dd id="factFile"></dd>
+        <dt>Saved to</dt><dd>Downloads</dd>
+      </dl>
+      <p id="panelNote" class="panel-note"></p>
+    </div>
+    <p id="panelUnavailable" class="panel-note" hidden>Saving as audio needs a natural voice. Download the natural voices in Settings › Read aloud, then choose one on the bar.</p>
+    <div class="panel-buttons">
+      <button id="panelCancel" type="button" class="text">Cancel</button>
+      <button id="panelSave" type="button" class="text primary">Save</button>
+    </div>
+  </div>
   <div class="bar" role="region" aria-label="Read aloud">
     <button id="previous" type="button" aria-label="Previous sentence" title="Previous sentence">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path class="stroke" d="M7 5v14"></path><path d="M19 6l-9 6 9 6z"></path></svg>
@@ -25,8 +47,17 @@
       </div>
       <div class="progress" aria-hidden="true"><span id="done"></span></div>
     </div>
+    <button id="back" type="button" class="chip on" aria-label="Scroll back to the sentence being read" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="stroke" d="M12 5v14M6 13l6 6 6-6"></path></svg>Back to reading
+    </button>
     <button id="speed" type="button" class="chip" aria-haspopup="menu"></button>
     <button id="voice" type="button" class="chip voice" aria-haspopup="menu"><span id="voiceBadge" class="badge"></span><span id="voiceName"></span></button>
+    <button id="sleep" type="button" class="timer" aria-haspopup="menu" aria-label="Sleep timer: off. Set" title="Sleep timer">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="stroke" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg><span id="sleepText"></span>
+    </button>
+    <button id="save" type="button" aria-label="Save as audio" title="Save as audio">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="stroke" d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg>
+    </button>
     <button id="stop" type="button" aria-label="Stop reading" title="Stop reading">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path class="stroke" d="M6 6l12 12M18 6L6 18"></path></svg>
     </button>

@@ -20,6 +20,7 @@ const MAX_TEXT = 2048;
 // Chromium deletes the partial file of a download still running when the browser quits. A
 // second name for the file (a hard link) keeps its bytes until the next start.
 const KEPT_SUFFIX = '.sbdownload';
+const MADE_CLOSED = 'the browser closed before it was finished';
 const MAX_COPY_BYTES = 256 * 1024 * 1024; // when a link can't be made, a copy up to this size
 // Downloads at least this big are split over several connections, when the server allows it.
 const SPLIT_FROM_BYTES = 4 * 1024 * 1024;
@@ -71,6 +72,11 @@ function sanitizeEntry(raw) {
     deferred: raw.deferred === true,
     order: Number.isFinite(raw.order) ? raw.order : 0,
     checksum: sanitizeChecksum(raw.checksum),
+    // Made by the browser itself (a page saved as audio), not fetched: it can't be retried, and
+    // a note says what it is ("Heart · 8 min 12 s").
+    made: raw.made === 'speech' ? 'speech' : '',
+    note: text(raw.note, 200),
+    error: text(raw.error, 300),
   };
 }
 
@@ -127,7 +133,7 @@ function sanitizeParts(raw, total) {
 
 // Where a download's unfinished bytes are: its own file for Chromium's downloads, a file next
 // to it for one split over several connections.
-const partialFileOf = (entry) => (entry.parts ? `${entry.path}${PART_SUFFIX}` : entry.path);
+const partialFileOf = (entry) => (entry.parts || entry.made ? `${entry.path}${PART_SUFFIX}` : entry.path);
 
 // Puts a partial file kept at the last shutdown back under its own name.
 function recoverKept(entry) {
@@ -216,6 +222,11 @@ class DownloadManager extends EventEmitter {
     for (const raw of entries.slice(0, MAX_TRACKED).reverse()) {
       const clean = sanitizeEntry(raw);
       if (!clean) continue;
+      // Audio still being made when the browser closed can't be picked up again.
+      if (clean.made && UNFINISHED.has(clean.state)) {
+        removeQuietly(clean.path && `${clean.path}${PART_SUFFIX}`);
+        Object.assign(clean, { state: 'interrupted', error: clean.error || MADE_CLOSED });
+      }
       recoverKept(clean);
       // Added to the queue and not started yet: it goes on waiting for its turn or its time.
       const waiting = clean.state === 'queued' && clean.deferred && clean.received === 0;
@@ -249,7 +260,7 @@ class DownloadManager extends EventEmitter {
       .filter(({ entry }) => !entry.isPrivate)
       .map(({ entry, item }) => {
         const live = item && UNFINISHED.has(entry.state) ? { received: item.getReceivedBytes() } : {};
-        const { id: _id, speed: _speed, isPrivate: _private, restored: _restored, connections: _connections, ...saved } = entry;
+        const { id: _id, speed: _speed, isPrivate: _private, restored: _restored, connections: _connections, making: _making, ...saved } = entry;
         return { ...saved, ...live };
       });
     const temporary = `${this.storePath}.tmp`;
@@ -274,6 +285,11 @@ class DownloadManager extends EventEmitter {
     if (this.closed) return;
     for (const { entry, item } of this.records.values()) {
       const unfinished = UNFINISHED.has(entry.state) || (entry.state === 'interrupted' && item?.canResume?.());
+      if (item?.isMade && UNFINISHED.has(entry.state)) {
+        item.abort();
+        Object.assign(entry, { state: 'interrupted', error: MADE_CLOSED, speed: 0, finishedAt: this.now() });
+        continue;
+      }
       if (!item || !unfinished || entry.isPrivate) continue;
       entry.received = item.getReceivedBytes();
       // A download split over connections writes its own file, which Chromium leaves alone.
@@ -378,6 +394,54 @@ class DownloadManager extends EventEmitter {
     return record.entry.id;
   }
 
+  // A file the browser makes itself (a page saved as audio, see speech/audio-export.js): listed
+  // like a download, but never queued, held to the speed limit, split or retried.
+  addMade(item, { isPrivate = false, kind = 'audio' } = {}) {
+    const url = item.getURL?.() ?? '';
+    const entry = {
+      id: this.nextId++,
+      filename: item.getFilename(),
+      path: item.getSavePath(),
+      url,
+      urlChain: url ? [url] : [],
+      mimeType: item.getMimeType?.() ?? '',
+      etag: '',
+      lastModified: '',
+      startTime: 0,
+      state: 'progressing',
+      received: 0,
+      total: item.getTotalBytes(),
+      speed: 0,
+      startedAt: this.now(),
+      finishedAt: 0,
+      kind: KINDS.has(kind) ? kind : 'file',
+      openWhenDone: false,
+      kept: false,
+      parts: null,
+      saveDir: '',
+      startAt: 0,
+      deferred: false,
+      order: this.nextOrder++,
+      checksum: null,
+      made: 'speech',
+      note: '',
+      error: '',
+      making: null,
+      isPrivate,
+      restored: false,
+    };
+    const record = { entry, item, started: true, wasRunning: false, missingAt: 0, session: null, checkedSplit: true, throttled: false };
+    this.records.set(entry.id, record);
+    this.trim();
+    this.startedThisRun = true;
+    this.wire(record, item);
+    this.copyDetails(entry, item);
+    this.emit('started', { ...entry });
+    item.start();
+    this.changed();
+    return entry.id;
+  }
+
   wire(record, item) {
     const { entry } = record;
     // The download policy refused the name chosen in the Save dialog.
@@ -408,7 +472,7 @@ class DownloadManager extends EventEmitter {
           setImmediate(() => { if (record.item === item && entry.state === 'queued') item.pause(); });
         }
       }
-      if (record.started && entry.state === 'progressing' && !record.checkedSplit && !item.isSegmented && entry.path) this.trySplit(record, item);
+      if (record.started && entry.state === 'progressing' && !record.checkedSplit && !item.isSegmented && !item.isMade && entry.path) this.trySplit(record, item);
       this.throttle();
       this.changed();
     });
@@ -429,6 +493,11 @@ class DownloadManager extends EventEmitter {
   }
 
   copyDetails(entry, item) {
+    if (item.isMade) {
+      entry.making = item.getProgress();
+      entry.note = item.getNote();
+      entry.error = item.error || '';
+    }
     if (item.isSegmented) {
       entry.parts = item.getParts();
       entry.connections = item.getActiveConnections();
@@ -511,7 +580,7 @@ class DownloadManager extends EventEmitter {
   }
 
   throttleTick() {
-    const plain = [...this.records.values()].filter(({ entry, item }) => item && !item.isSegmented && entry.state === 'progressing');
+    const plain = [...this.records.values()].filter(({ entry, item }) => item && !item.isSegmented && !item.isMade && entry.state === 'progressing');
     if (plain.length === 0 || !this.limiter.refill()) {
       // No limit (any more): what the limit paused goes on.
       for (const record of plain) {
@@ -545,7 +614,7 @@ class DownloadManager extends EventEmitter {
   // Downloads running now. One still waiting for its file to be chosen doesn't count yet.
   activeCount(exceptId) {
     let active = 0;
-    for (const { entry, started } of this.records.values()) if (started && entry.state === 'progressing' && entry.id !== exceptId) active += 1;
+    for (const { entry, started } of this.records.values()) if (started && !entry.made && entry.state === 'progressing' && entry.id !== exceptId) active += 1;
     return active;
   }
 
@@ -780,7 +849,7 @@ class DownloadManager extends EventEmitter {
   // the same file. Private downloads can only resume: their session may be gone.
   retry(id) {
     const record = this.records.get(id);
-    if (!record) return false;
+    if (!record || record.entry.made) return false;
     const { entry } = record;
     if (entry.state === 'interrupted' && record.item?.canResume?.()) {
       record.item.resume();
@@ -796,7 +865,7 @@ class DownloadManager extends EventEmitter {
 
   startOver(record) {
     const { entry } = record;
-    if (entry.isPrivate || !this.startDownload) return false;
+    if (entry.isPrivate || entry.made || !this.startDownload) return false;
     record.item = null;
     if (entry.parts) removeQuietly(partialFileOf(entry));
     this.expect(entry.url, { entryId: entry.id, savePath: entry.path, kind: entry.kind });
@@ -906,7 +975,7 @@ class DownloadManager extends EventEmitter {
     return [...this.records.values()]
       .filter(({ entry }) => !entry.isPrivate && ['completed', 'cancelled', 'interrupted'].includes(entry.state))
       .map(({ entry }) => {
-        const { id: _id, speed: _speed, isPrivate: _private, restored: _restored, connections: _connections, ...saved } = entry;
+        const { id: _id, speed: _speed, isPrivate: _private, restored: _restored, connections: _connections, making: _making, ...saved } = entry;
         return saved;
       });
   }
@@ -992,7 +1061,7 @@ class DownloadManager extends EventEmitter {
         parts: parts && UNFINISHED.has(entry.state) ? parts : null,
         missing: this.isMissing(record),
         // What Retry does: picks up where it stopped, starts over, or (private, gone) nothing.
-        retry: entry.state === 'interrupted' && canResume ? 'resume' : !entry.isPrivate && this.startDownload ? 'restart' : null,
+        retry: entry.made ? null : entry.state === 'interrupted' && canResume ? 'resume' : !entry.isPrivate && this.startDownload ? 'restart' : null,
       };
     });
   }

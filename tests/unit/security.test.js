@@ -207,9 +207,10 @@ test('each of the browser pages can call only the channels it needs', () => {
   const channels = [...ipcMain.handlers.keys()];
   const allowed = (role) => channels.filter((channel) => !refused(role, channel)).sort();
 
-  assert.equal(channels.length, 140);
+  assert.equal(channels.length, 144);
   // The read aloud player has its controls and nothing else; web text reaches no speech channel.
-  assert.deepEqual(allowed('player'), ['speech:ended', 'speech:failed', 'speech:menu', 'speech:next', 'speech:previous', 'speech:state', 'speech:stop', 'speech:toggle']);
+  assert.deepEqual(allowed('player'), ['speech:ended', 'speech:failed', 'speech:follow', 'speech:menu', 'speech:next', 'speech:panel', 'speech:previous', 'speech:save',
+    'speech:save-info', 'speech:state', 'speech:stop', 'speech:toggle']);
   assert.deepEqual(allowed('toolbar').filter((channel) => channel.startsWith('speech:')), ['speech:cancel-download', 'speech:intro', 'speech:read']);
   assert.ok(!allowed('library').some((channel) => channel.startsWith('speech:')));
   // A split tab's frame can only resize, even, focus and open the menu of the split on screen.

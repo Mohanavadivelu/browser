@@ -59,7 +59,7 @@ function registerIpcHandlers(ipc, ctx) {
     bookmarkPatch, bookmarkMove, bookmarkId, bookmarkAction, idList, urlList, starSave, settingsPatch, findQuery, tabOptions, chunk,
     entryIdAndBool, listIndex, longText, addLinks, entryAndTarget, entryIdAndText, clearRange, clearRequest,
     tabIdAndBool, groupId, tabAndGroup, groupPatch, timeRange, backupParts, tabSplit, splitSide, splitMenu, ratio,
-    seq, seqAndText, speechMenu, speechIntro, speechRead, voiceId,
+    seq, seqAndText, speechMenu, speechIntro, speechRead, speechSave, voiceId,
   } = validators;
 
   const settingsPayload = () => ({
@@ -109,6 +109,11 @@ function registerIpcHandlers(ipc, ctx) {
   ipc.handle('speech:ended', PLAYER, seq, (_e, number) => readAloud.ended(number));
   ipc.handle('speech:failed', PLAYER, seqAndText, (_e, number, message) => readAloud.failed(number, message));
   ipc.handle('speech:menu', PLAYER, speechMenu, (_e, which, x, y) => actions.speechMenu(which, x, y));
+  // "Back to reading", and the Save as audio panel (which needs more room for the player).
+  ipc.handle('speech:follow', PLAYER, none, () => readAloud.follow());
+  ipc.handle('speech:panel', PLAYER, bool, (_e, open) => actions.speechPanel(open));
+  ipc.handle('speech:save-info', PLAYER, none, () => actions.speechSaveInfo());
+  ipc.handle('speech:save', PLAYER, speechSave, (_e, from) => actions.speechSave(from));
   // The address bar's button and its first-use panel.
   ipc.handle('speech:read', TOOLBAR, speechRead, (_e, mode = 'page') => actions.readAloud(mode));
   ipc.handle('speech:intro', TOOLBAR, speechIntro, (_e, choice) => actions.speechIntro(choice));
@@ -198,6 +203,7 @@ function registerIpcHandlers(ipc, ctx) {
     if (patch.downloadsAtOnce !== undefined) downloads.pump();
     if (patch.spellcheck !== undefined || patch.darkPages !== undefined) applyPageSettings();
     if (['speechVoice', 'speechSpeed', 'speechEngine', 'speechPronunciations'].some((key) => patch[key] !== undefined)) readAloud.settingsChanged();
+    if (patch.speechHighlightColor !== undefined) readAloud.repaint();
     pushState();
     return settingsPayload();
   });
