@@ -796,6 +796,40 @@ async function main() {
   await waitFor(async () => (await shieldText()) === '3', 'shield count', 3000).catch(() => {});
   check('the shield in the address bar counts what was blocked', adTab.blocked === 3 && (await shieldText()) === '3', `${adTab.blocked}, ${await shieldText()}`);
 
+  // A page playing a video sends trackers' requests for hours: the toolbar is told in batches, and
+  // not at all when nothing it shows changed; tabs that did not change keep their nodes. (On a tab
+  // of its own: the checks below list what the first one blocked.)
+  const burstTab = tabs.create({ url: `${base}/ad-page` });
+  await waitFor(() => burstTab.view.webContents.getURL().endsWith('/ad-page') && !burstTab.view.webContents.isLoading(), 'burst page loaded');
+  await waitFor(async () => (await shieldText()) === '3', 'burst page counted', 3000).catch(() => {});
+  const uiSent = [];
+  const uiSend = ui.webContents.send;
+  ui.webContents.send = function counted(channel, ...args) {
+    if (channel === 'ui:state') uiSent.push(args[0]);
+    return uiSend.call(this, channel, ...args);
+  };
+  await burstTab.view.webContents.executeJavaScript(`for (let i = 0; i < 40; i++) { const img = new Image(); img.src = '/tracker/burst-' + i + '.gif'; document.body.append(img); }`);
+  await waitFor(async () => (await shieldText()) === '43', 'burst counted', 5000).catch(() => {});
+  const burstUpdates = uiSent.length;
+  check('40 blocked requests reach the toolbar in a few updates, and the count is right', burstTab.blocked === 43 && (await shieldText()) === '43' && burstUpdates <= 4,
+    `${burstTab.blocked}, shield ${await shieldText()}, ${burstUpdates} updates`);
+  uiSent.length = 0;
+  for (let i = 0; i < 10; i += 1) tabs.emit('change');
+  await sleep(300);
+  check('changes that change nothing shown send the toolbar nothing', uiSent.length === 0, `${uiSent.length} sent`);
+  await evalIn(ui, `document.querySelector('.tab[data-id="${burstTab.id}"]').dataset.kept = 'yes'`);
+  const otherTab = tabs.create({ url: `${base}/`, activate: false });
+  await waitFor(() => uiSent.some((state) => state.tabs.some((tab) => tab.id === otherTab.id)), 'new tab listed', 5000).catch(() => {});
+  const burstSent = uiSent.at(-1)?.tabs.find((tab) => tab.id === burstTab.id);
+  check("another tab opening leaves this tab's node as it was, and its icon is not sent again",
+    (await evalIn(ui, `document.querySelector('.tab[data-id="${burstTab.id}"]')?.dataset.kept === 'yes'`)) && burstSent && !('favicon' in burstSent),
+    JSON.stringify(burstSent ?? null).slice(0, 200));
+  ui.webContents.send = uiSend;
+  tabs.close(otherTab.id);
+  tabs.close(burstTab.id);
+  tabs.activate(adTab.id);
+  await waitFor(async () => (await shieldText()) === '3', 'back on the first ad tab', 3000).catch(() => {});
+
   const shieldPanel = () => evalIn(ui, `(() => {
     const panel = document.getElementById('shieldPanel');
     return {

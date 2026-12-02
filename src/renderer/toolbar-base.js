@@ -12,6 +12,25 @@ let pointerInside = false;
 let noticeTimer;
 let hideTimer;
 
+// The tabs' icons received so far: an update only carries a tab's icon when it changed (see
+// StatePusher in the main process; this copy of withIcons is checked against its own there).
+const tabIcons = new Map();
+
+// On the view's side: the tabs of `next` with the icons that were left out put back, from those
+// received before (`icons`, a Map kept by the view, brought up to date here). A full state, such
+// as the one asked for at start, has every tab's icon.
+function withIcons(next, icons) {
+  if (!next || !Array.isArray(next.tabs)) return next;
+  const open = new Set();
+  for (const tab of next.tabs) {
+    open.add(tab.id);
+    if ('favicon' in tab) icons.set(tab.id, tab.favicon);
+    else tab.favicon = icons.get(tab.id) ?? '';
+  }
+  for (const id of [...icons.keys()]) if (!open.has(id)) icons.delete(id);
+  return next;
+}
+
 function activeTabUrl(view) {
   return view.tabs.find((tab) => tab.id === view.activeId)?.url ?? '';
 }

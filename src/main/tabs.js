@@ -13,6 +13,8 @@ const { isLive } = require('./live');
 const { snapRatio } = require('./split-view');
 
 const MAX_CLOSED = 25;
+// The shield's count of blocked requests is passed on at most this often.
+const BLOCKED_CHANGE_MS = 1000;
 // Tab groups: a name and one of these colours.
 const { GROUP_COLORS } = require('./storage/settings');
 const MAX_GROUP_NAME = 60;
@@ -606,7 +608,15 @@ class TabManager extends EventEmitter {
       if (!contents || contents.isDestroyed() || contents.id !== contentsId) continue;
       tab.blocked = (tab.blocked ?? 0) + 1;
       if (request) (tab.blockedLog ??= new BlockedLog()).add(request);
-      this.emit('change');
+      // A page that plays a video sends trackers' requests every few seconds, for hours: the
+      // shield's count is told at most once a BLOCKED_CHANGE_MS, not once per request.
+      if (!this.blockedChangeTimer) {
+        this.blockedChangeTimer = setTimeout(() => {
+          this.blockedChangeTimer = null;
+          this.emit('change');
+        }, BLOCKED_CHANGE_MS);
+        this.blockedChangeTimer.unref?.();
+      }
       return;
     }
   }
@@ -929,4 +939,4 @@ class TabManager extends EventEmitter {
   }
 }
 
-module.exports = { TabManager, GROUP_COLORS };
+module.exports = { TabManager, GROUP_COLORS, BLOCKED_CHANGE_MS };

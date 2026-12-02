@@ -47,6 +47,7 @@ const { attachContextMenu } = require('./context-menu');
 const { registerIpcHandlers, indicatorState } = require('./ipc-handlers');
 const { showMainMenu } = require('./menus');
 const { isLive } = require('./live');
+const { StatePusher } = require('./state-push');
 
 const RENDERER_DIR = path.join(__dirname, '..', 'renderer');
 const PRELOAD_PATH = path.join(__dirname, '..', 'preload', 'preload.js');
@@ -235,7 +236,14 @@ async function start(options = {}) {
     },
   });
 
+  // Each view is only sent what changed for it (see StatePusher); a view whose page loads again
+  // is sent everything.
   let pushScheduled = false;
+  const pusher = new StatePusher();
+  for (const view of [ui, indicator, host.splitView]) view.webContents.on('did-start-loading', () => pusher.forget(view));
+  const pushTo = (view, channel, message) => {
+    if (message !== null && isLive(view.webContents)) view.webContents.send(channel, message);
+  };
   const pushState = () => {
     if (pushScheduled) return;
     pushScheduled = true;
@@ -243,9 +251,9 @@ async function start(options = {}) {
       pushScheduled = false;
       if (win.isDestroyed()) return;
       const state = buildState();
-      if (isLive(ui.webContents)) ui.webContents.send('ui:state', state);
-      if (isLive(indicator.webContents)) indicator.webContents.send('ui:state', indicatorState(state));
-      if (host.split && isLive(host.splitView.webContents)) host.splitView.webContents.send('split:state', splitSides());
+      if (isLive(ui.webContents)) pushTo(ui, 'ui:state', pusher.tabsMessage(ui, state));
+      if (isLive(indicator.webContents)) pushTo(indicator, 'ui:state', pusher.message(indicator, indicatorState(state)));
+      if (host.split && isLive(host.splitView.webContents)) pushTo(host.splitView, 'split:state', pusher.message(host.splitView, splitSides()));
     });
   };
   // The two sides of the split on screen, for its frame: each one's title, site and icon.
@@ -528,11 +536,16 @@ async function start(options = {}) {
   });
 
   // Session restore: only regular web tabs are remembered, and only if the user turned it on.
+  // Tabs change often while nothing in the session does (a video's sound, a page's title): the
+  // settings file is only written again when the session itself changed.
   let sessionTimer = null;
   const saveSession = () => {
     clearTimeout(sessionTimer);
     sessionTimer = null;
-    if (settings.data.restoreTabs) settings.update({ session: tabs.sessionSnapshot() });
+    if (settings.data.restoreTabs) {
+      const session = tabs.sessionSnapshot();
+      if (JSON.stringify(session) !== JSON.stringify(settings.data.session)) settings.update({ session });
+    }
     else if (settings.data.session.urls.length) settings.update({ session: { urls: [], active: 0 } });
   };
   const scheduleSessionSave = () => {

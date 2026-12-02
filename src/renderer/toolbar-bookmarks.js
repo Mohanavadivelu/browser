@@ -216,3 +216,14 @@ function renderBookmarks() {
 }
 
 window.addEventListener('resize', () => { if (state) renderBookmarks(); });
+
+// The bar is drawn again only when what it shows changed (or the window's size, above): drawing
+// it measures every button. Tabs' updates, which come every few seconds while a video plays,
+// mostly leave it as it is.
+let bookmarksKey = '';
+function renderBookmarksWhenChanged() {
+  const key = JSON.stringify([state.bookmarks, state.otherBookmarks, state.showBookmarksBar, state.fullscreen, state.htmlFullscreen, state.revealed]);
+  if (key === bookmarksKey) return;
+  bookmarksKey = key;
+  renderBookmarks();
+}

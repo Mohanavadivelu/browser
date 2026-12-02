@@ -51,7 +51,7 @@ function render() {
   renderTabs();
   renderToolbar();
   document.body.classList.toggle('no-bar', !state.showBookmarksBar);
-  renderBookmarks();
+  renderBookmarksWhenChanged();
   refreshBarIcons();
   renderRecording();
 }
@@ -114,7 +114,8 @@ document.documentElement.addEventListener('mouseleave', () => {
   scheduleHide();
 });
 
-api.onState((next) => {
+api.onState((update) => {
+  const next = withIcons(update, tabIcons);
   // Moving to another tab (or page) saves and closes the star's popover.
   if (starBookmark && state && (next.activeId !== state.activeId || activeTabUrl(next) !== activeTabUrl(state))) closeStar(true);
   const before = activeTab();
@@ -139,4 +140,4 @@ api.onRecordingCommand((command) => {
 });
 setInterval(() => { if (state?.recording.active) renderRecording(); }, 500);
 
-api.getState().then((initial) => { state = initial; render(); });
+api.getState().then((initial) => { state = withIcons(initial, tabIcons); render(); });

@@ -52,6 +52,7 @@ npm start
 | `npm test` | Unit tests (security rules, settings, history, zoom, downloads, recordings, shortcuts, and that the pages, the preload bridge and the main process agree on every IPC channel) |
 | `npm run typecheck` | Type-check the files marked `// @ts-check` (the IPC code) with TypeScript; nothing is compiled |
 | `npm run smoke` | End-to-end tests: launch the app against a local server and check sandboxing, navigation blocking, tabs, full screen, find, zoom, history, the library pages, downloads (pause, queue, retry, resuming after a restart, saving videos), screenshots, restoring tabs, and real recordings (audio, pause, quality, following tabs) |
+| `npm run soak` | A long run (120 minutes; `npm run soak -- 10` for 10): 20 tabs with icons, a bookmarks bar, and a page playing a video that sends a tracker's request every 2 seconds. Checks the toolbar's updates stay small, the session isn't written again for nothing, and the memory of the main process and the toolbar doesn't keep growing. Not run in CI |
 | `npm run test:packaged` | After a build: start the packaged app (`dist\win-unpacked`) with a temporary profile and check it works from its `app.asar`, including a screenshot and a short recording (it answers the consent dialog by sending the dialog's own button messages to it, never by clicking) |
 | `npm run audit:prod` | Check production dependencies for known vulnerabilities |
 | `npm run dist` | Build the Windows installer and portable `.exe` into `dist\` |
@@ -130,6 +131,7 @@ tests/
   packaged/        Check of the built app (check.js)
   smoke/           End-to-end Electron tests (run.js, features.js, restore.js, downloads.js, everyday.js,
                    tabs.js, comfort.js, split.js, speech.js; launch.js runs them)
+  soak/            The long run with a video playing (soak.js; run.js starts it)
 ```
 
 ## Build the .exe
@@ -154,7 +156,7 @@ The Release workflow then runs all tests on Windows, builds the installer and po
 
 ## Status
 
-Version 0.18.0: read aloud highlights the sentence on every page and keeps it in view, has a sleep timer, and saves a page as audio. See [CHANGELOG.md](CHANGELOG.md).
+Version 0.18.1: the browser does much less work while a video plays for a long time (0.18.0: read aloud highlights the sentence on every page, has a sleep timer, and saves a page as audio). See [CHANGELOG.md](CHANGELOG.md).
 
 Version 0.16.0: split tabs, two pages side by side in one tab, with a bar to resize them. See [CHANGELOG.md](CHANGELOG.md).
 

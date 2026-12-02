@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.18.1
+
+Smoother when a video plays for a long time.
+
+### Fixed
+
+- **The browser did a lot of needless work while a video played.** A video site's page sends a tracker's request every few seconds (blocked), and its sound comes and goes; each time, the toolbar was sent every tab's details, their icons included, and drew the whole tab strip and bookmarks bar again, and with *Restore tabs* on, the settings file was written out again. With 20 tabs open that was about 3 MB a minute to the toolbar and the settings file 30 times a minute, for as long as the video played. Now the toolbar is only told what changed (icons only when they change: about a tenth of the data), only the tabs that changed are drawn again, the bookmarks bar only when it changed, the shield's count at most once a second, and the session only when the tabs themselves change.
+
+### Tests
+
+- `npm run soak`: a long run (2 hours, or as long as you say) with 20 tabs and a video playing, checking the toolbar's updates stay small, the session isn't written for nothing, and memory doesn't keep growing.
+
 ## 0.18.0
 
 Read aloud, part 2: the highlight on every page, a sleep timer, and saving a page as audio.

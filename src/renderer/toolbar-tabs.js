@@ -155,22 +155,42 @@ function groupChip(group) {
   return chip;
 }
 
-function renderTabs() {
+// What the strip shows, and the node drawn for each part of it: a tab, a split or a group's chip,
+// under a key made of everything its node is drawn from. A part whose key is unchanged keeps its
+// node (and its icon's decoded image); the strip is only touched when a key changed. A video's
+// page updates the tabs' state every few seconds for hours, mostly with nothing new to draw.
+let stripKeys = [];
+let stripNodes = new Map();
+
+function renderTabs({ fresh = false } = {}) {
   if (draggingTab !== null) return;
   const strip = $('tabs');
   const parts = [];
   let previousGroup = null;
+  const colorOf = (tab) => (tab.groupId ? groupById(tab.groupId)?.color ?? '' : '');
   for (const tab of state.tabs) {
     const group = tab.groupId ? groupById(tab.groupId) : null;
-    if (group && group.id !== previousGroup) parts.push(groupChip(group));
+    if (group && group.id !== previousGroup) parts.push({ key: `g${JSON.stringify(group)}`, draw: () => groupChip(group) });
     previousGroup = group?.id ?? null;
     if (group?.collapsed) continue;
     // A split's right side is drawn with its left side.
     if (tab.split?.side === 'right' && splitPartnerOf(tab)) continue;
     const partner = tab.split ? splitPartnerOf(tab) : null;
-    parts.push(partner ? splitNode(tab, partner) : tabNode(tab));
+    if (partner) {
+      const shown = tab.id === state.activeId || partner.id === state.activeId;
+      parts.push({ key: `s${JSON.stringify([tab, partner, state.activeId, shown, colorOf(tab)])}`, draw: () => splitNode(tab, partner) });
+    } else {
+      parts.push({ key: `t${JSON.stringify([tab, tab.id === state.activeId, colorOf(tab)])}`, draw: () => tabNode(tab) });
+    }
   }
-  strip.replaceChildren(...parts);
+  const keys = parts.map((part) => part.key);
+  if (fresh) stripNodes = new Map();
+  else if (keys.length === stripKeys.length && keys.every((key, i) => key === stripKeys[i])) return;
+  const nodes = new Map();
+  for (const part of parts) nodes.set(part.key, stripNodes.get(part.key) ?? part.draw());
+  stripKeys = keys;
+  stripNodes = nodes;
+  strip.replaceChildren(...nodes.values());
 }
 
 // ---------- Menus ----------
@@ -285,7 +305,8 @@ function draggingUnit() {
 function endTabDrag() {
   draggingTab = null;
   hideSplitDrop();
-  if (state) renderTabs();
+  // Drawn afresh: the dragged tab and the places it could go are marked on their nodes.
+  if (state) renderTabs({ fresh: true });
 }
 
 // ---------- Dropping a tab on half of the page ----------

@@ -1,7 +1,7 @@
 {
   "name": "simple-browser",
   "productName": "Simple Browser",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "description": "A simple, sandboxed Windows browser with full-screen mode and consent-based page recording.",
   "main": "src/main/main.js",
   "private": true,
@@ -10,6 +10,7 @@
     "test": "node --test \"tests/unit/*.test.js\"",
     "typecheck": "tsc -p tsconfig.json",
     "smoke": "node tests/smoke/launch.js",
+    "soak": "node tests/soak/run.js",
     "test:packaged": "node tests/packaged/check.js",
     "audit:prod": "npm audit --omit=dev",
     "dist": "electron-builder --win nsis portable --x64"
