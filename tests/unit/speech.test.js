@@ -218,7 +218,12 @@ test('a download that stops goes on from where it stopped, and checks the result
     // The server cuts every response after 100 KB: each try goes on from the part file.
     for (let tries = 0; tries < 6 && !store.ready; tries += 1) await store.start();
     assert.equal(store.ready, true);
-    assert.deepEqual(hits.filter((h) => h.url === '/model').map((h) => h.from), [0, 100_000, 200_000]);
+    // Each try asks for the rest from where the part file ends. (How much of a cut-off response a
+    // client gets before the error depends on its HTTP stack: Node's fetch may drop the last read,
+    // so the places are not always exactly 100 KB apart.)
+    const from = hits.filter((h) => h.url === '/model').map((h) => h.from);
+    assert.equal(from[0], 0);
+    assert.ok(from.length >= 3 && from.every((at, i) => i === 0 || (at > from[i - 1] && at - from[i - 1] <= 100_000)), `${from}`);
     assert.deepEqual(fs.readFileSync(path.join(dir, 'model.onnx')), model);
     assert.equal(fs.existsSync(path.join(dir, 'model.onnx.part')), false);
     assert.equal(store.status().state, 'ready');
