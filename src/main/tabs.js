@@ -539,8 +539,16 @@ class TabManager extends EventEmitter {
     const contents = tab.view?.webContents;
     if (!isLive(contents) || contents.isLoading() || contents.isCurrentlyAudible() || isBusy(tab)) return false;
     if (!/^https?:/i.test(contents.getURL())) return false;
+    return this.pageCanSleep(id);
+  }
+
+  // Whether the page in tab `id` has nothing typed into it and not sent (never risked); notes
+  // where it is scrolled to, for when it wakes.
+  async pageCanSleep(id) {
+    const tab = this.tabs.get(id);
+    const contents = tab?.view?.webContents;
+    if (!isLive(contents)) return false;
     try {
-      // Something typed into the page and not sent is never risked.
       const page = await contents.executeJavaScriptInIsolatedWorld(SLEEP_CHECK_WORLD, [{ code: TYPED_CHECK }]);
       if (page?.typed !== false) return false;
       tab.scrolledTo = { x: Number(page.x) || 0, y: Number(page.y) || 0 };

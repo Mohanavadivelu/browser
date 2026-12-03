@@ -14,6 +14,7 @@
     <button type="button" data-page="bookmarks">Bookmarks</button>
     <button type="button" data-page="downloads">Downloads</button>
     <button type="button" data-page="recordings">Recordings</button>
+    <button type="button" data-page="memory">Memory</button>
     <button type="button" data-page="settings">Settings</button>
   </nav>
 
@@ -103,6 +104,34 @@
       <div id="recList" class="list"></div>
     </section>
 
+    <section id="page-memory" hidden>
+      <header>
+        <h2>Memory</h2>
+        <span class="note mem-updated">Updated every 2 seconds</span>
+        <button id="memSleepBackground" type="button" class="primary">Sleep background tabs</button>
+      </header>
+      <div class="mem-summary">
+        <div class="mem-total"><strong id="memTotal">…</strong> <span id="memSummary"></span><span id="memSystem" class="mem-system"></span></div>
+        <div class="mem-bar" aria-hidden="true"><span id="memBarTabs" class="tabs"></span><span id="memBarGraphics" class="graphics"></span><span id="memBarOwn" class="own"></span></div>
+        <div class="mem-legend">
+          <span><i class="tabs"></i>Tabs · <span id="memTabsKB"></span></span>
+          <span><i class="graphics"></i>Graphics · <span id="memGraphicsKB"></span></span>
+          <span><i class="own"></i>The browser itself · <span id="memOwnKB"></span></span>
+        </div>
+      </div>
+      <div class="mem-head" aria-hidden="true"><span></span><span>Tab</span><span></span><span class="num">Memory ▾</span><span class="num">CPU</span><span></span></div>
+      <div id="memTabs" class="list mem-tabs" aria-label="Tabs by memory"></div>
+      <div id="memAsleep" class="mem-asleep" hidden>
+        <div class="mem-asleep-line"><span id="memAsleepText"></span> <button id="memAsleepToggle" type="button" class="link">Show them</button></div>
+        <ul id="memAsleepList" hidden></ul>
+      </div>
+      <details class="mem-parts" open>
+        <summary>The browser's own parts · <span id="memPartsKB"></span></summary>
+        <div id="memParts" class="mem-parts-grid"></div>
+      </details>
+      <p class="note"><span id="memSaverLine"></span> <button id="memSettings" type="button" class="link">Change in Settings</button></p>
+    </section>
+
     <div id="player" class="player" role="dialog" aria-modal="true" aria-labelledby="playerTitle" hidden>
       <div class="player-box">
         <header>
@@ -138,12 +167,25 @@
         </label>
         <label class="check"><input id="showBookmarksBar" type="checkbox"> Show the bookmarks bar (Ctrl+Shift+B)</label>
         <label class="check"><input id="restoreTabs" type="checkbox"> Reopen my tabs, and their groups, when the browser starts (private tabs are never restored; pinned tabs always are)</label>
+        <label class="check"><input id="spellcheck" type="checkbox"> Check spelling as I type (right-click a word underlined in red for suggestions)</label>
+      </div>
+
+      <div class="group" id="memoryGroup">
+        <h3>Memory</h3>
         <label class="field">
           <span>Memory saver: put a tab to sleep after it has been in the background for</span>
           <select id="memorySaverMinutes"></select>
           <small>A sleeping tab frees its memory and wakes where it was when you open it. Tabs playing sound, pinned tabs and pages with something typed in stay awake.</small>
         </label>
-        <label class="check"><input id="spellcheck" type="checkbox"> Check spelling as I type (right-click a word underlined in red for suggestions)</label>
+        <div class="check-row">
+          <label class="check"><input id="memoryWarn" type="checkbox"> Tell me when a tab uses more than</label>
+          <select id="memoryWarnMB" aria-label="Memory limit for one tab"></select>
+        </div>
+        <p class="note check-note">A bar over the page offers to reload it or put other tabs to sleep. Once for each page.</p>
+        <label class="check"><input id="memoryHover" type="checkbox"> Show a tab's memory when I point at it</label>
+        <label class="check"><input id="memoryVideoSleep" type="checkbox"> While a video plays full screen, put other tabs to sleep after 5 minutes in the background</label>
+        <p class="note check-note">For long videos and films: frees memory for the video.</p>
+        <p class="note">See what uses memory in Memory (Shift+Esc).</p>
       </div>
 
       <div class="group">
@@ -383,6 +425,7 @@
   <script src="library-bookmark-move.js"></script>
   <script src="library-recordings.js"></script>
   <script src="library-settings.js"></script>
+  <script src="library-memory.js"></script>
   <script src="library-clear.js"></script>
   <script src="library-downloads.js"></script>
   <script src="library-add-links.js"></script>

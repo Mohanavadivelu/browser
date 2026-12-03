@@ -32,6 +32,7 @@ const { WhenDone } = require('./when-done');
 const { PermissionLog, CertificateLog } = require('./site-info');
 const { CookieClock } = require('./privacy');
 const { MemorySaver } = require('./memory-saver');
+const { MemoryMonitor, sleepSummary, VIDEO_SLEEP_MINUTES } = require('./memory');
 const { ReaderWatch, toggleReader } = require('./reader');
 const { DarkPages } = require('./dark-pages');
 const { newTabTiles, hiddenFromHash, addHidden } = require('./new-tab');
@@ -215,6 +216,7 @@ async function start(options = {}) {
     bookmarkIconsVersion: bookmarkIcons.version,
     otherBookmarks: settings.data.bookmarks.other.children.length,
     showBookmarksBar: settings.data.showBookmarksBar,
+    memoryHover: settings.data.memoryHover,
     bookmarked: Boolean(tabs.active?.kind === 'web' && bookmarkTree.findLinkByUrl(settings.data.bookmarks, tabs.active.view.webContents.getURL())),
     // Videos on the active tab's page (for the address bar's video button).
     videos: tabs.activeId ? videoFinder.list(tabs.activeId).length : 0,
@@ -586,9 +588,36 @@ async function start(options = {}) {
     return missing.length;
   };
 
-  // Memory saver: background tabs go to sleep after the time set in Settings.
-  const memorySaver = new MemorySaver({ tabs, minutes: () => settings.data.memorySaverMinutes });
+  // Memory saver: background tabs go to sleep after the time set in Settings (sooner while a
+  // video plays full screen, if the user chose that).
+  const saverMinutes = () => {
+    const minutes = settings.data.memorySaverMinutes;
+    if (!settings.data.memoryVideoSleep || !host.mode.htmlFullscreen) return minutes;
+    return minutes ? Math.min(minutes, VIDEO_SLEEP_MINUTES) : VIDEO_SLEEP_MINUTES;
+  };
+  const memorySaver = new MemorySaver({ tabs, minutes: saverMinutes });
   memorySaver.start();
+
+  // What uses memory (Library › Memory, the tabs' cards), putting other tabs to sleep, and the
+  // notice for the tab on screen using more than the limit set in Settings.
+  const memory = new MemoryMonitor({
+    tabs,
+    metrics: () => app.getAppMetrics(),
+    views: () => [ui, indicator, find, host.splitView, player],
+    isBusy: (tab) => recorder.active && tab.id === tabs.activeId,
+  });
+  memory.watch({
+    limitMB: () => (settings.data.memoryWarn ? settings.data.memoryWarnMB : 0),
+    onHeavy: (tab, kb, limitMB) => {
+      if (isLive(ui.webContents)) ui.webContents.send('ui:memory-notice', { tabId: tab.id, mb: Math.round(kb / 1024), limitMB });
+    },
+  });
+  // Puts the other tabs to sleep and says what happened.
+  const sleepOtherTabs = async (keep) => {
+    const result = await memory.sleepOthers(keep);
+    notify(sleepSummary(result));
+    return result;
+  };
 
   // A finished download opens in its own app; the blocked file types never get this far, but
   // the name is checked again in case the file was swapped for one.
@@ -732,7 +761,7 @@ async function start(options = {}) {
     ui, find, actions, notify, pushState, buildState, getRecordingFolder, broadcastToLibrary, videoFinder, openDownload, saveMedia, clipboard,
     whenDone, defaultDownloadDir, downloadFolders, fetchIn, permissionLog, certificates, cookieClock, blockingActiveFor, toggleReader,
     darkPages, applyPageSettings, openPinned, splitSides,
-    readAloud, speechStore, speechState, speech, speechVoices: VOICES,
+    readAloud, speechStore, speechState, speech, speechVoices: VOICES, memory, sleepOtherTabs,
     regularSession: () => sessions.ensure(REGULAR_PARTITION),
     showMenu: () => showMainMenu(context),
   };
@@ -758,6 +787,7 @@ async function start(options = {}) {
     saveSession();
     savePinned();
     memorySaver.stop();
+    memory.stop();
     history.flush();
     bookmarkIcons.flush();
     downloads.shutdown();
@@ -828,7 +858,7 @@ async function start(options = {}) {
   return {
     app, host, tabs, recorder, settings, history, downloads, recordingsIndex, zoom,
     ui, indicator, find, win, idle, actions, saveSession, stopCapture, updates, bookmarkIcons, videoFinder, whenDone,
-    permissionLog, certificates, cookieClock, sessions, memorySaver, darkPages, readAloud, speechStore, speech, player,
+    permissionLog, certificates, cookieClock, sessions, memorySaver, memory, darkPages, readAloud, speechStore, speech, player,
   };
 }
 

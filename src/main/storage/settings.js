@@ -22,7 +22,7 @@ const EDITABLE_KEYS = Object.freeze([
   'homePage', 'searchEngine', 'historyEnabled', 'restoreTabs', 'recordingQuality', 'recordingFollowTab', 'blockTrackers',
   'checkForUpdates', 'recordingStopAfter', 'recordingMicrophone', 'showBookmarksBar', 'downloadsAtOnce', 'resumeDownloads',
   'connectionsPerFile', 'speedLimitKBps', 'markOfTheWeb', 'downloadNightOnly', 'downloadNightFrom', 'downloadNightTo',
-  'memorySaverMinutes', 'spellcheck', 'darkPages',
+  'memorySaverMinutes', 'memoryWarn', 'memoryWarnMB', 'memoryHover', 'memoryVideoSleep', 'spellcheck', 'darkPages',
   'speechEngine', 'speechVoice', 'speechSpeed', 'speechHighlight', 'speechBackground', 'speechPronunciations',
   'speechHighlightColor', 'speechFollow', 'speechFade',
 ]);
@@ -31,6 +31,9 @@ const EDITABLE_KEYS = Object.freeze([
 const GROUP_COLORS = Object.freeze(['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan']);
 const MEMORY_SAVER_CHOICES = Object.freeze([0, 15, 30, 60, 120, 240]);
 const DEFAULT_MEMORY_SAVER = 30;
+// The notice for a tab using a lot of memory: above how many MB.
+const MEMORY_WARN_CHOICES = Object.freeze([1000, 1500, 2000, 3000]);
+const DEFAULT_MEMORY_WARN = 1500;
 const MAX_PINNED = 20;
 const MAX_GROUPS = 50;
 const MAX_ALLOWED_SITES = 500;
@@ -151,6 +154,12 @@ function sanitizeSettings(raw) {
       ? [...new Set(source.newTabHidden.filter((url) => typeof url === 'string' && url.length <= 400 && isAllowedUrl(url)))].slice(-200)
       : [],
     memorySaverMinutes: MEMORY_SAVER_CHOICES.includes(source.memorySaverMinutes) ? source.memorySaverMinutes : DEFAULT_MEMORY_SAVER,
+    // Memory: the notice for a tab using more than memoryWarnMB, the tab's memory in its card in
+    // the tab strip, and other tabs sleeping sooner while a video plays full screen.
+    memoryWarn: source.memoryWarn !== false,
+    memoryWarnMB: MEMORY_WARN_CHOICES.includes(source.memoryWarnMB) ? source.memoryWarnMB : DEFAULT_MEMORY_WARN,
+    memoryHover: source.memoryHover !== false,
+    memoryVideoSleep: source.memoryVideoSleep === true,
     // Read aloud: which voices, which voice and how fast, marking the sentence (in which colour,
     // and keeping it in view), reading on in the background, pronunciations, the sleep timer's
     // fade, and whether the first-use panel was answered.
@@ -221,5 +230,5 @@ class Settings {
 
 module.exports = {
   Settings, sanitizeSettings, pickEditable, EDITABLE_KEYS, STOP_AFTER_CHOICES, DOWNLOADS_AT_ONCE_CHOICES, CONNECTIONS_CHOICES,
-  GROUP_COLORS, MEMORY_SAVER_CHOICES, SPEECH_ENGINES, SPEECH_SPEEDS, SPEECH_HIGHLIGHTS,
+  GROUP_COLORS, MEMORY_SAVER_CHOICES, MEMORY_WARN_CHOICES, SPEECH_ENGINES, SPEECH_SPEEDS, SPEECH_HIGHLIGHTS,
 };

@@ -129,6 +129,7 @@ api.onState((update) => {
   render();
   renderTabSearch();
   followGroupEditor();
+  followMemNotice();
 });
 api.onNotice(showNotice);
 api.onFocusAddress(() => $('address').focus());

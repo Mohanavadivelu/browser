@@ -74,9 +74,11 @@ function tabNode(tab, { inSplit = false } = {}) {
   const notes = [];
   if (tab.pinned) notes.push('pinned');
   if (tab.sleeping) notes.push('asleep to save memory: it wakes when you open it');
-  node.title = notes.length ? `${tab.title} (${notes.join('; ')})` : tab.title;
+  const label = notes.length ? `${tab.title} (${notes.join('; ')})` : tab.title;
+  // With memory shown when the pointer rests on a tab, its card takes the tooltip's place.
+  if (!state.memoryHover) node.title = label;
   if (!tab.pinned) node.append(element('span', 'title', tab.title));
-  else node.setAttribute('aria-label', node.title);
+  else node.setAttribute('aria-label', label);
   if (tab.isPrivate) node.append(element('span', 'private-tag', 'Private'));
   if (tab.audible || tab.muted) {
     const sound = element('button', 'sound', tab.muted ? '🔇' : '🔊');
@@ -92,13 +94,17 @@ function tabNode(tab, { inSplit = false } = {}) {
     close.addEventListener('click', (event) => { event.stopPropagation(); api.tabs.close(tab.id); });
     node.append(close);
   }
-  node.addEventListener('click', () => api.tabs.activate(tab.id));
+  node.addEventListener('click', () => { hideTabCard(); api.tabs.activate(tab.id); });
+  node.addEventListener('mouseenter', () => scheduleTabCard(tab, node));
+  node.addEventListener('mouseleave', hideTabCard);
   node.addEventListener('auxclick', (event) => { if (event.button === 1 && !tab.pinned) api.tabs.close(tab.id); });
   node.addEventListener('contextmenu', (event) => {
     event.preventDefault();
+    hideTabCard();
     openTabMenu(tab, event.clientX, event.clientY);
   });
   node.addEventListener('dragstart', (event) => {
+    hideTabCard();
     draggingTab = tab.id;
     event.dataTransfer.setData(TAB_DRAG_TYPE, String(tab.id));
     event.dataTransfer.effectAllowed = 'move';
@@ -178,9 +184,9 @@ function renderTabs({ fresh = false } = {}) {
     const partner = tab.split ? splitPartnerOf(tab) : null;
     if (partner) {
       const shown = tab.id === state.activeId || partner.id === state.activeId;
-      parts.push({ key: `s${JSON.stringify([tab, partner, state.activeId, shown, colorOf(tab)])}`, draw: () => splitNode(tab, partner) });
+      parts.push({ key: `s${JSON.stringify([tab, partner, state.activeId, shown, colorOf(tab), state.memoryHover])}`, draw: () => splitNode(tab, partner) });
     } else {
-      parts.push({ key: `t${JSON.stringify([tab, tab.id === state.activeId, colorOf(tab)])}`, draw: () => tabNode(tab) });
+      parts.push({ key: `t${JSON.stringify([tab, tab.id === state.activeId, colorOf(tab), state.memoryHover])}`, draw: () => tabNode(tab) });
     }
   }
   const keys = parts.map((part) => part.key);
@@ -191,6 +197,7 @@ function renderTabs({ fresh = false } = {}) {
   stripKeys = keys;
   stripNodes = nodes;
   strip.replaceChildren(...nodes.values());
+  followTabCard();
 }
 
 // ---------- Menus ----------
@@ -237,9 +244,13 @@ async function openTabMenu(tab, x, y) {
     if (tab.groupId) items.push({ label: 'Remove from group', onSelect: () => api.tabs.removeFromGroup(tab.id) });
   }
   const shown = tab.id === state.activeId || splitPartnerOf(tab)?.id === state.activeId;
-  if (web && !tab.pinned && !tab.sleeping && !shown) {
-    items.push({ separator: true }, { label: 'Put to sleep now', onSelect: () => api.tabs.sleep(tab.id) });
+  const sleepItems = [];
+  if (web && !tab.pinned && !tab.sleeping && !shown) sleepItems.push({ label: 'Put to sleep now', onSelect: () => api.tabs.sleep(tab.id) });
+  // Every other web tab that can sleep (the main process says which stayed awake, and why).
+  if (state.tabs.some((other) => other.id !== tab.id && other.kind === 'web' && !other.sleeping)) {
+    sleepItems.push({ label: 'Put other tabs to sleep', onSelect: () => api.tabs.sleepOthers(tab.id) });
   }
+  if (sleepItems.length) items.push({ separator: true }, ...sleepItems);
   if (tab.split) {
     items.push({ separator: true }, { label: 'Close this side', onSelect: () => api.tabs.close(tab.id) }, { label: 'Close both sides', onSelect: () => api.tabs.closeSplit(tab.id) });
   } else {

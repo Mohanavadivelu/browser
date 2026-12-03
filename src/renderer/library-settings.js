@@ -18,6 +18,14 @@ function renderSettings(settings) {
     key: String(minutes),
     label: minutes === 0 ? 'Never (memory saver off)' : minutes < 60 ? `${minutes} minutes` : `${minutes / 60} hour${minutes === 60 ? '' : 's'}`,
   })), String(settings.memorySaverMinutes));
+  $('memoryWarn').checked = settings.memoryWarn;
+  fillSelect($('memoryWarnMB'), settings.memoryWarnChoices.map((mb) => ({
+    key: String(mb),
+    label: mb >= 1000 ? `${(mb / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} GB` : `${mb} MB`,
+  })), String(settings.memoryWarnMB));
+  $('memoryWarnMB').disabled = !settings.memoryWarn;
+  $('memoryHover').checked = settings.memoryHover;
+  $('memoryVideoSleep').checked = settings.memoryVideoSleep;
   $('historyEnabled').checked = settings.historyEnabled;
   fillSelect($('recordingQuality'), settings.qualities.map((quality) => ({ key: quality.key, label: quality.label })), settings.recordingQuality);
   $('qualityHint').textContent = settings.qualities.find((quality) => quality.key === settings.recordingQuality)?.description ?? '';
@@ -298,6 +306,10 @@ function bindSettings() {
   $('searchEngine').addEventListener('change', () => saveSetting({ searchEngine: $('searchEngine').value }));
   $('restoreTabs').addEventListener('change', () => saveSetting({ restoreTabs: $('restoreTabs').checked }));
   $('memorySaverMinutes').addEventListener('change', () => saveSetting({ memorySaverMinutes: Number($('memorySaverMinutes').value) }));
+  $('memoryWarn').addEventListener('change', () => saveSetting({ memoryWarn: $('memoryWarn').checked }));
+  $('memoryWarnMB').addEventListener('change', () => saveSetting({ memoryWarnMB: Number($('memoryWarnMB').value) }));
+  $('memoryHover').addEventListener('change', () => saveSetting({ memoryHover: $('memoryHover').checked }));
+  $('memoryVideoSleep').addEventListener('change', () => saveSetting({ memoryVideoSleep: $('memoryVideoSleep').checked }));
   $('historyEnabled').addEventListener('change', () => saveSetting({ historyEnabled: $('historyEnabled').checked }));
   $('blockTrackers').addEventListener('change', () => saveSetting({ blockTrackers: $('blockTrackers').checked }));
   $('checkForUpdates').addEventListener('change', () => saveSetting({ checkForUpdates: $('checkForUpdates').checked }));

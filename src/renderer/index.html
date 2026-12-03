@@ -128,6 +128,24 @@
     <div id="groupColors" class="group-colors" role="radiogroup" aria-label="Colour"></div>
     <div class="group-actions"><button id="groupDone" type="button" class="primary">Done</button></div>
   </section>
+  <div id="tabCard" class="tab-card" role="tooltip" hidden>
+    <strong id="tabCardTitle" class="tab-card-title"></strong>
+    <span id="tabCardSite" class="tab-card-site"></span>
+    <div class="tab-card-line">
+      <svg id="tabCardMemIcon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="7" width="14" height="10" rx="2"></rect><path d="M9 7V4M15 7V4M9 20v-3M15 20v-3"></path></svg>
+      <svg id="tabCardSleepIcon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg>
+      <span id="tabCardText"></span>
+      <span id="tabCardState" class="tab-card-state"></span>
+    </div>
+  </div>
+  <section id="memNotice" class="mem-notice" role="status" aria-label="A tab using a lot of memory" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3z"></path><path d="M12 10v4M12 17h.01"></path></svg>
+    <span id="memNoticeText" class="mem-notice-text"></span>
+    <button id="memNoticeReload" type="button" class="primary">Reload this tab</button>
+    <button id="memNoticeSleep" type="button">Put other tabs to sleep</button>
+    <button id="memNoticeShow" type="button">Show memory</button>
+    <button id="memNoticeClose" type="button" class="close" aria-label="Dismiss">✕</button>
+  </section>
   <section id="tabSearchPanel" class="tab-search" role="dialog" aria-label="Search open tabs" hidden>
     <label class="ts-box">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z"></path><path d="M20 20l-4-4"></path></svg>
@@ -162,6 +180,7 @@
   <script src="toolbar-site.js"></script>
   <script src="toolbar-speech.js"></script>
   <script src="toolbar-tabsearch.js"></script>
+  <script src="toolbar-memory.js"></script>
   <script src="toolbar-suggestions.js"></script>
   <script src="app.js"></script>
 </body>

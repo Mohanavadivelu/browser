@@ -4,8 +4,8 @@
 // scripts share one scope. This one is loaded first: the bridge, the page list and small helpers
 // the others use. library.js, loaded last, wires the pages together (see library.html).
 const api = window.browserApi;
-const PAGES = ['history', 'bookmarks', 'downloads', 'recordings', 'settings'];
-const TITLES = { history: 'History', bookmarks: 'Bookmarks', downloads: 'Downloads', recordings: 'Recordings', settings: 'Settings' };
+const PAGES = ['history', 'bookmarks', 'downloads', 'recordings', 'memory', 'settings'];
+const TITLES = { history: 'History', bookmarks: 'Bookmarks', downloads: 'Downloads', recordings: 'Recordings', memory: 'Memory', settings: 'Settings' };
 const $ = (id) => document.getElementById(id);
 
 let current = 'history';

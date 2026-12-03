@@ -14,6 +14,8 @@ function createShortcutHandler({ tabs, host, ui, actions }) {
     let handled = true;
 
     if (input.key === 'F11') host.toggleFullscreen();
+    // Shift+Esc: what uses memory (Library › Memory).
+    else if (input.key === 'Escape' && input.shift && !ctrl && !input.alt) actions.openLibrary('memory');
     else if (input.key === 'Escape' && host.mode.findOpen) host.closeFind();
     // Esc in the address bar closes its suggestion list first.
     else if (input.key === 'Escape' && host.mode.suggestionsHeight > 0 && !inPage) handled = false;

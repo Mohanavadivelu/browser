@@ -10,11 +10,13 @@ const loaders = {
   bookmarks: () => { showBookmarksMessage(''); return loadBookmarks(); },
   downloads: loadDownloads,
   recordings: loadRecordings,
+  memory: () => { memorySaverLine(); return loadMemory(); },
   settings: async () => renderSettings(await api.settings.get()),
 };
 
 function show(page) {
   current = PAGES.includes(page) ? page : 'history';
+  if (current !== 'memory') stopMemory();
   for (const name of PAGES) {
     $(`page-${name}`).hidden = name !== current;
     document.querySelector(`[data-page="${name}"]`).classList.toggle('active', name === current);
@@ -53,6 +55,7 @@ $('bookmarksClear').addEventListener('click', () => { selectedBookmarks.clear();
 bindSettings();
 bindDownloads();
 bindClearData();
+bindMemory();
 
 api.onLibraryShow(show);
 api.onDownloads((items) => { if (current === 'downloads') renderDownloads(items); });

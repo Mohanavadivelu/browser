@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.19.0
+
+See what uses memory, free it, and be told when one tab uses a lot.
+
+### New
+
+- **Library › Memory** (⋮ › Memory, or Shift+Esc): how much memory the browser uses, split into tabs, graphics and the browser itself, and each tab with its memory and CPU, largest first, with **Sleep** and **✕** (close). Tabs asleep are counted on one line (Show them lists them), and the browser's own parts are listed below: graphics, the toolbar and panels, the main process, network, sound, and the read-aloud voices when they are loaded. It updates every 2 seconds while it is on screen. A tab's own Sleep button may stop its sound; a page with something typed in it is never put to sleep.
+- **Put other tabs to sleep**, in a tab's right-click menu, and **Sleep background tabs** on the Memory page: every other tab that can sleep goes to sleep, and a message says how many and about how much memory that freed, and why any stayed awake (playing sound, something typed in it, pinned, still loading).
+- **A tab's card**: rest the pointer on a tab to see its title, site and memory, or that it is asleep and uses none (instead of the tooltip; Settings › Memory can turn it off).
+- **A notice when the tab on screen uses more than 1.5 GB** (or 1, 2 or 3 GB, in Settings), once for each page: a bar over the page offers to reload it, put other tabs to sleep, or show what uses memory.
+- **While a video plays full screen, other tabs can go to sleep after 5 minutes** in the background instead of the memory saver's usual time (off unless you turn it on in Settings › Memory).
+- Settings has a **Memory** group: the memory saver (moved there), the notice and its limit, the tab's card, and the video option.
+
 ## 0.18.1
 
 Smoother when a video plays for a long time.

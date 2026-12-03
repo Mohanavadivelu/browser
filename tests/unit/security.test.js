@@ -207,7 +207,7 @@ test('each of the browser pages can call only the channels it needs', () => {
   const channels = [...ipcMain.handlers.keys()];
   const allowed = (role) => channels.filter((channel) => !refused(role, channel)).sort();
 
-  assert.equal(channels.length, 144);
+  assert.equal(channels.length, 151);
   // The read aloud player has its controls and nothing else; web text reaches no speech channel.
   assert.deepEqual(allowed('player'), ['speech:ended', 'speech:failed', 'speech:follow', 'speech:menu', 'speech:next', 'speech:panel', 'speech:previous', 'speech:save',
     'speech:save-info', 'speech:state', 'speech:stop', 'speech:toggle']);
@@ -219,8 +219,11 @@ test('each of the browser pages can call only the channels it needs', () => {
   assert.ok(!allowed('library').some((channel) => /^tabs:(split|unsplit|close-split|split-swap)$/.test(channel)));
   assert.deepEqual(allowed('indicator'), ['recording:mark', 'recording:request-pause', 'recording:request-stop', 'ui:get-state']);
   assert.deepEqual(allowed('find'), ['find:close', 'find:query']);
-  // The library tab shows text from websites: no recording, navigation or tab controls.
-  assert.ok(allowed('library').every((channel) => /^(history|bookmarks|downloads|recordings|settings|privacy):|^tabs:open$|^blocker:remove-site$|^updates:check$/.test(channel)), allowed('library').join());
+  // The library tab shows text from websites: no recording, navigation or tab controls, except
+  // the Memory page's Sleep and Close for the tabs it lists.
+  assert.ok(allowed('library').every((channel) => /^(history|bookmarks|downloads|recordings|settings|privacy):|^tabs:open$|^blocker:remove-site$|^updates:check$|^memory:(snapshot|sleep|close|sleep-background)$/.test(channel)), allowed('library').join());
+  assert.deepEqual(allowed('library').filter((channel) => channel.startsWith('memory:')), ['memory:close', 'memory:sleep', 'memory:sleep-background', 'memory:snapshot']);
+  assert.deepEqual(allowed('toolbar').filter((channel) => /^memory:|^tabs:(memory|sleep-others)$/.test(channel)), ['memory:open', 'tabs:memory', 'tabs:sleep-others']);
   assert.ok(!allowed('library').includes('bookmarks:toggle'));
   // The toolbar has no access to files, settings or history. Its downloads panel sees names and
   // progress, and can pause, resume and open a finished download by its number.

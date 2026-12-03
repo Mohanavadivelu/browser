@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('browserApi', {
     toggleMute: (id) => invoke('tabs:toggle-mute', id),
     pin: (id, pinned) => invoke('tabs:pin', id, pinned === true),
     sleep: (id) => invoke('tabs:sleep', id),
+    sleepOthers: (id) => invoke('tabs:sleep-others', id),
+    memory: (id) => invoke('tabs:memory', id),
     newGroup: (id) => invoke('tabs:group-new', id),
     addToGroup: (id, group) => invoke('tabs:group-add', id, group),
     removeFromGroup: (id) => invoke('tabs:group-remove', id),
@@ -108,6 +110,14 @@ contextBridge.exposeInMainWorld('browserApi', {
   },
   updates: {
     check: () => invoke('updates:check'),
+  },
+  // Memory: the toolbar opens Library › Memory; the Memory page reads it and acts on the tabs it lists.
+  memory: {
+    open: () => invoke('memory:open'),
+    snapshot: () => invoke('memory:snapshot'),
+    sleep: (id) => invoke('memory:sleep', id),
+    close: (id) => invoke('memory:close', id),
+    sleepBackground: () => invoke('memory:sleep-background'),
   },
   settings: {
     get: () => invoke('settings:get'),
@@ -212,6 +222,7 @@ contextBridge.exposeInMainWorld('browserApi', {
   onHistoryChanged: (callback) => subscribe('history:changed', callback),
   onRecordingsChanged: (callback) => subscribe('recordings:changed', callback),
   onLibraryShow: (callback) => subscribe('library:show', callback),
+  onMemoryNotice: (callback) => subscribe('ui:memory-notice', callback),
   onBookmarksChanged: (callback) => subscribe('bookmarks:changed', callback),
   onBookmarkReveal: (callback) => subscribe('bookmarks:reveal', callback),
   onSplitLayout: (callback) => subscribe('split:layout', callback),

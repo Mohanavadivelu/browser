@@ -10,9 +10,10 @@ const { publicQualities } = require('./recording/quality');
 const { suggest } = require('./suggestions');
 const { mediaUrl } = require('./recording/media-server');
 const bookmarkList = require('./bookmarks');
-const { STOP_AFTER_CHOICES, DOWNLOADS_AT_ONCE_CHOICES, CONNECTIONS_CHOICES, MEMORY_SAVER_CHOICES, SPEECH_SPEEDS } = require('./storage/settings');
+const { STOP_AFTER_CHOICES, DOWNLOADS_AT_ONCE_CHOICES, CONNECTIONS_CHOICES, MEMORY_SAVER_CHOICES, MEMORY_WARN_CHOICES, SPEECH_SPEEDS } = require('./storage/settings');
 const { PREVIEW, isVoice } = require('./speech/voices');
 const { hostOf } = require('./blocker');
+const { REASONS } = require('./memory');
 const { checkLinks } = require('./link-check');
 const { siteCookies, storageUsage, clearSiteData } = require('./site-info');
 const { clearSummary, clearBrowsingData } = require('./privacy');
@@ -52,7 +53,7 @@ function registerIpcHandlers(ipc, ctx) {
     videoFinder, openDownload, saveMedia, clipboard, whenDone, defaultDownloadDir, downloadFolders, fetchIn,
     permissionLog, certificates, cookieClock, regularSession, blockingActiveFor, toggleReader,
     darkPages, applyPageSettings, openPinned, splitSides,
-    readAloud, speechStore, speechState, speech, speechVoices,
+    readAloud, speechStore, speechState, speech, speechVoices, memory, sleepOtherTabs,
   } = ctx;
   const {
     none, tabId, entryId, tabMove, text, optionalText, twoTexts, textAndIndex, trimRange, bool, pixels, suggestQuery,
@@ -73,6 +74,7 @@ function registerIpcHandlers(ipc, ctx) {
     downloadsAtOnceChoices: DOWNLOADS_AT_ONCE_CHOICES,
     connectionsChoices: CONNECTIONS_CHOICES,
     memorySaverChoices: MEMORY_SAVER_CHOICES,
+    memoryWarnChoices: MEMORY_WARN_CHOICES,
     speechSpeeds: SPEECH_SPEEDS,
     speechVoices: speechVoices ?? [],
     speechModel: speechStore?.status() ?? null,
@@ -89,6 +91,27 @@ function registerIpcHandlers(ipc, ctx) {
   // Pinned tabs, sleeping tabs and tab groups (the tab strip's right-click menu and group chips).
   ipc.handle('tabs:pin', TOOLBAR, tabIdAndBool, (_e, id, pinned) => tabs.pin(id, pinned));
   ipc.handle('tabs:sleep', TOOLBAR, tabId, async (_e, id) => (await tabs.canSleep(id)) && tabs.sleep(id));
+  // Memory: the other tabs to sleep (from a tab's menu or the notice), one tab's memory (its card
+  // in the strip), and Library › Memory.
+  ipc.handle('tabs:sleep-others', TOOLBAR, tabId, async (_e, id) => {
+    const { slept, freedKB } = await sleepOtherTabs([id]);
+    return { slept, freedKB };
+  });
+  ipc.handle('tabs:memory', TOOLBAR, tabId, (_e, id) => memory.tabMemory(id));
+  ipc.handle('memory:open', TOOLBAR, none, () => { actions.openLibrary('memory'); });
+  // The Memory page: what uses memory, and a tab's Sleep and Close (the page's own buttons, on
+  // tabs it lists; nothing else of the tabs is open to it).
+  ipc.handle('memory:snapshot', LIBRARY, none, () => memory.snapshot());
+  ipc.handle('memory:sleep', LIBRARY, tabId, async (_e, id) => {
+    const result = await memory.sleep(id, { allowPlaying: true });
+    if (!result.ok && result.reason) notify(`That tab stayed awake: ${REASONS[result.reason] ?? REASONS.other}.`);
+    return result;
+  });
+  ipc.handle('memory:close', LIBRARY, tabId, (_e, id) => { tabs.close(id); });
+  ipc.handle('memory:sleep-background', LIBRARY, none, async () => {
+    const { slept, freedKB } = await sleepOtherTabs([]);
+    return { slept, freedKB };
+  });
   ipc.handle('tabs:group-new', TOOLBAR, tabId, (_e, id) => tabs.newGroup(id));
   ipc.handle('tabs:group-add', TOOLBAR, tabAndGroup, (_e, id, group) => tabs.addToGroup(id, group));
   ipc.handle('tabs:group-remove', TOOLBAR, tabId, (_e, id) => tabs.removeFromGroup(id));
