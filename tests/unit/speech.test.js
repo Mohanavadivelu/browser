@@ -402,3 +402,40 @@ test('the page scripts never reach the page\'s own world or build markup from it
   const player = fs.readFileSync(path.join(__dirname, '../../src/renderer/player.js'), 'utf8');
   assert.doesNotMatch(player, /innerHTML/);
 });
+
+test('sentence splitting stays linear on punctuation runs, pronunciations hit exact spans, and currencies handle large/1-digit cents', () => {
+  const { sentenceEnds } = require('../../src/main/speech/speech-text');
+  const start = performance.now();
+  assert.deepEqual(sentenceEnds(`${'.'.repeat(20000)} a`), []);
+  assert.ok(performance.now() - start < 200, 'no quadratic ReDoS backtracking');
+
+  const rules = sanitizePronunciations([{ word: 'git', say: '/ZZZZ/' }]);
+  assert.match(us.phonemize(applyPronunciations('A digital git repo.', rules)), /ZZZZ/);
+  assert.match(us.phonemize(applyPronunciations('github and git.', rules)), /^ɡˈɪthˌʌb .* ZZZZ\.$/);
+
+  assert.doesNotThrow(() => us.phonemize('$1000000000000000000000'));
+  assert.match(us.phonemize('It costs $1.5.'), /fˈɪfti sˈɛnts/);
+});
+
+test('ReadAloud skips zero-sample sentences instead of stalling and aborts start if tab closes', async () => {
+  const { reader, tab, sent } = controller();
+  let calls = 0;
+  reader.engine.speak = async () => {
+    calls += 1;
+    return { samples: calls === 1 ? new Float32Array(0) : new Float32Array(10), sampleRate: 24000 };
+  };
+  await reader.start(tab, 'page');
+  await settle();
+  await settle();
+  assert.equal(reader.index, 1, 'skipped empty first sentence to second');
+  assert.equal(sent.filter((m) => m.channel === 'speech:play').length, 1);
+  reader.stop();
+
+  let resolveCollect;
+  reader.collect = () => new Promise((resolve) => { resolveCollect = resolve; });
+  const pending = reader.start(tab, 'page');
+  reader.stop();
+  resolveCollect({ title: 'X', blocks: ['Hello world.'], highlightable: false });
+  assert.equal(await pending, false);
+  assert.equal(reader.active, false);
+});

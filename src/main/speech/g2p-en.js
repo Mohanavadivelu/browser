@@ -321,15 +321,22 @@ class Lexicon {
         first = false;
       }
     } else if (has(CURRENCIES, currency ?? '') && Lexicon.isCurrency(word)) {
-      let pairs = word.replaceAll(',', '').split('.').slice(0, 2).map((num, i) => [num ? Number(num) : 0, CURRENCIES[currency][i]]);
+      const rawParts = word.replaceAll(',', '').split('.').slice(0, 2);
+      const parsePart = (part, i) => {
+        if (!part) return 0n;
+        const normalized = i === 1 && part.length === 1 ? `${part}0` : part;
+        return /^\d+$/.test(normalized) ? BigInt(normalized) : 0n;
+      };
+      let pairs = rawParts.map((num, i) => [parsePart(num, i), CURRENCIES[currency][i]]);
       if (pairs.length > 1) {
-        if (pairs[1][0] === 0) pairs = pairs.slice(0, 1);
-        else if (pairs[0][0] === 0) pairs = pairs.slice(1);
+        if (pairs[1][0] === 0n) pairs = pairs.slice(0, 1);
+        else if (pairs[0][0] === 0n) pairs = pairs.slice(1);
       }
       pairs.forEach(([num, unit], i) => {
         if (i > 0) result.push(this.lookup('and', null, null, null));
-        extendNum(String(num), i === 0);
-        result.push(Math.abs(num) !== 1 && unit !== 'pence' ? this.stemS(`${unit}s`, null, null, null) : this.lookup(unit, null, null, null));
+        extendNum(num.toString(), i === 0);
+        const abs = num < 0n ? -num : num;
+        result.push(abs !== 1n && unit !== 'pence' ? this.stemS(`${unit}s`, null, null, null) : this.lookup(unit, null, null, null));
       });
     } else {
       let text;
@@ -534,7 +541,10 @@ function preprocess(text) {
     else if (feature.length > 1 && feature[0] === '/' && feature.at(-1) === '/') feature = `/${feature.slice(1).replace(/\/+$/, '')}`;
     else if (feature.length > 1 && feature[0] === '#' && feature.at(-1) === '#') feature = `#${feature.slice(1).replace(/#+$/, '')}`;
     else feature = null;
-    if (feature !== null) features.set(words.length, { feature, text: match[1] });
+    if (feature !== null) {
+      const start = result.length;
+      features.set(words.length, { feature, text: match[1], start, end: start + match[1].length });
+    }
     result += match[1];
     words.push(match[1]);
     lastEnd = match.index + match[0].length;
@@ -546,19 +556,15 @@ function preprocess(text) {
 function tokenize(text, features) {
   const tokens = tagTokens(splitWords(text));
   if (!features.size) return tokens;
-  // Each [text](feature) marks the tokens of its text: find them in order.
-  let at = 0;
+  // Each [text](feature) marks the tokens covering its exact span in `result`.
   const wordStarts = [];
   let offset = 0;
   for (const token of tokens) {
     wordStarts.push(offset);
     offset += token.text.length + token.whitespace.length;
   }
-  for (const { feature, text: marked } of [...features.values()]) {
-    const found = text.indexOf(marked, at);
-    if (found === -1) continue;
-    at = found + marked.length;
-    const covered = tokens.map((token, i) => ({ token, i })).filter(({ i }) => wordStarts[i] >= found && wordStarts[i] < at);
+  for (const { feature, start, end } of [...features.values()]) {
+    const covered = tokens.map((token, i) => ({ token, i })).filter(({ i }) => wordStarts[i] >= start && wordStarts[i] < end);
     covered.forEach(({ token }, j) => {
       if (typeof feature !== 'string') token.stress = feature;
       else if (feature.startsWith('/')) {

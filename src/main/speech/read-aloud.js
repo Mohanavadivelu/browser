@@ -153,12 +153,17 @@ class ReadAloud extends EventEmitter {
     const contents = tab?.view?.webContents;
     if (!contents || contents.isDestroyed() || tab.kind !== 'web') return false;
     this.stop('restart');
+    const startSeq = (this.startSeq = (this.startSeq || 0) + 1);
+    const startUrl = typeof contents.getURL === 'function' ? contents.getURL() : '';
     let text;
     try {
       text = await this.collect(contents, mode);
     } catch {
       text = { title: '', blocks: [], highlightable: false };
     }
+    if (startSeq !== this.startSeq || contents.isDestroyed()) return false;
+    if (startUrl && typeof contents.getURL === 'function' && contents.getURL() !== startUrl) return false;
+    if (this.tabs?.tabs && !this.tabs.tabs.has(tab.id)) return false;
     const sentences = splitSentences(text.blocks);
     if (!sentences.length) {
       this.notify(mode === 'page' ? 'There is nothing to read on this page.' : 'Select some text to read it aloud.');
@@ -178,8 +183,9 @@ class ReadAloud extends EventEmitter {
   // The mark's colour on the page (reading mode's article has its own).
   paintPage(contents) {
     const tabId = this.tabId;
+    const paintSeq = (this.paintSeq = (this.paintSeq || 0) + 1);
     Promise.resolve().then(() => this.paint(contents, this.settings.data.speechHighlightColor)).then((key) => {
-      if (this.tabId === tabId && this.highlightable) this.paintKey = key;
+      if (this.tabId === tabId && this.highlightable && paintSeq === this.paintSeq) this.paintKey = key;
       else if (key) this.unpaint(contents, key);
     }).catch(() => {});
   }
@@ -245,6 +251,11 @@ class ReadAloud extends EventEmitter {
       }
       if (seq !== this.seq || !this.active || !audio) return;
       this.preparing = false;
+      if (!audio.samples?.length) {
+        queueMicrotask(() => this.ended(seq));
+        this.changed();
+        return;
+      }
       this.player('speech:play', { seq, index, kind: 'audio', samples: audio.samples, sampleRate: audio.sampleRate, paused: this.paused });
       for (let ahead = 1; ahead <= AHEAD && index + ahead < this.sentences.length; ahead += 1) this.audioFor(index + ahead);
     } else {
@@ -331,6 +342,8 @@ class ReadAloud extends EventEmitter {
   }
 
   stop(reason = 'stopped') {
+    this.startSeq = (this.startSeq || 0) + 1;
+    this.paintSeq = (this.paintSeq || 0) + 1;
     if (!this.active) return;
     const contents = this.highlightable ? this.tabContents() : null;
     if (contents) {
@@ -450,6 +463,7 @@ class ReadAloud extends EventEmitter {
     if (!isVoice(id)) return false;
     this.settings.update({ speechVoice: id });
     this.cache = new Map();
+    this.naturalFailed = false;
     this.changed();
     return true;
   }

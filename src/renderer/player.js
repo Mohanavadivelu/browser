@@ -53,26 +53,41 @@ function simulate(seq, seconds, paused) {
   if (!paused) simulated.timer = setTimeout(() => finished(seq), simulated.left);
 }
 
+let wantPaused = false;
+
 async function play(item) {
   halt();
-  current = { seq: item.seq, kind: item.kind };
+  wantPaused = Boolean(item.paused);
+  current = { seq: item.seq, kind: item.kind, utterance: null };
   if (state?.simulate) {
     const seconds = item.kind === 'audio' ? item.samples.length / item.sampleRate : item.text.length / 15;
     simulate(item.seq, seconds, item.paused);
     return;
   }
   if (item.kind === 'audio') {
-    const ctx = audioContext();
-    const buffer = ctx.createBuffer(1, item.samples.length, item.sampleRate);
-    buffer.copyToChannel(item.samples, 0);
-    source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(gain);
-    source.onended = () => finished(item.seq);
-    // Paused (by the sleep timer at the end of a paragraph, say): not a sound until resumed.
-    if (item.paused) await ctx.suspend();
-    else if (ctx.state === 'suspended') await ctx.resume();
-    if (current?.seq === item.seq) source.start();
+    if (!item.samples?.length) {
+      finished(item.seq);
+      return;
+    }
+    try {
+      const ctx = audioContext();
+      const buffer = ctx.createBuffer(1, item.samples.length, item.sampleRate);
+      buffer.copyToChannel(item.samples, 0);
+      const nextSource = ctx.createBufferSource();
+      nextSource.buffer = buffer;
+      nextSource.connect(gain);
+      nextSource.onended = () => finished(item.seq);
+      source = nextSource;
+      // Paused (by the sleep timer at the end of a paragraph, say): not a sound until resumed.
+      if (wantPaused) await ctx.suspend();
+      else if (ctx.state === 'suspended') await ctx.resume();
+      if (current?.seq !== item.seq) return;
+      if (wantPaused && ctx.state === 'running') await ctx.suspend();
+      else if (!wantPaused && ctx.state === 'suspended') await ctx.resume();
+      if (current?.seq === item.seq && source === nextSource) nextSource.start();
+    } catch (error) {
+      if (current?.seq === item.seq) api.speech.failed(item.seq, error?.message || 'the audio could not be played');
+    }
     return;
   }
   const synth = window.speechSynthesis;
@@ -89,28 +104,32 @@ async function play(item) {
   utterance.onerror = (event) => {
     if (current?.seq === item.seq && event.error !== 'interrupted' && event.error !== 'canceled') api.speech.failed(item.seq, `the Windows voice failed (${event.error})`);
   };
+  current.utterance = utterance;
+  if (!wantPaused && synth.paused) synth.resume();
   synth.speak(utterance);
-  if (item.paused) synth.pause();
+  if (wantPaused) synth.pause();
 }
 
 function pause() {
+  wantPaused = true;
   if (simulated?.timer) {
     clearTimeout(simulated.timer);
     simulated.left -= Date.now() - simulated.startedAt;
     simulated.timer = null;
   }
   if (context && context.state === 'running') context.suspend();
-  window.speechSynthesis?.pause();
+  if (current?.kind === 'say') window.speechSynthesis?.pause();
 }
 
 function resume() {
+  wantPaused = false;
   if (simulated && !simulated.timer) {
     const { seq } = simulated;
     simulated.startedAt = Date.now();
     simulated.timer = setTimeout(() => finished(seq), Math.max(0, simulated.left));
   }
   if (context && context.state === 'suspended') context.resume();
-  window.speechSynthesis?.resume();
+  if (current?.kind === 'say') window.speechSynthesis?.resume();
 }
 
 // The sleep timer's last seconds: the natural voice fades out (seconds 0: back to full). The
@@ -230,10 +249,17 @@ function closePanel() {
 $('save').addEventListener('click', () => ($('panel').hidden ? openPanel() : closePanel()));
 $('panelCancel').addEventListener('click', () => closePanel());
 $('panelSave').addEventListener('click', async () => {
-  const result = await api.speech.save($('fromHere').checked ? 'here' : 'page');
-  if (result?.ok) {
-    $('panel').hidden = true;
-    panelInfo = null;
+  const btn = $('panelSave');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const result = await api.speech.save($('fromHere').checked ? 'here' : 'page');
+    if (result?.ok) {
+      $('panel').hidden = true;
+      panelInfo = null;
+    }
+  } finally {
+    btn.disabled = false;
   }
 });
 for (const radio of [$('fromPage'), $('fromHere')]) radio.addEventListener('change', () => renderPanel());

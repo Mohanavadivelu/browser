@@ -16,14 +16,17 @@ const clean = (text) => String(text ?? '').replace(/\s+/g, ' ');
 // space and a capital, a digit or an opening quote, or at the end.
 function sentenceEnds(text) {
   const ends = [];
-  const pattern = /[.!?…]+["'”’)\]]*(?=\s+["'“‘(\[]?[\p{Lu}\d]|\s*$)/gu;
+  const pattern = /[.!?…]+["'”’)\]]*/gu;
+  const follows = /^(?:\s+["'“‘(\[]?[\p{Lu}\d]|\s*$)/u;
   for (const match of text.matchAll(pattern)) {
-    const before = text.slice(0, match.index);
+    const end = match.index + match[0].length;
+    if (!follows.test(text.slice(end))) continue;
+    const before = text.slice(Math.max(0, match.index - 40), match.index);
     const word = /([\p{L}.]+)$/u.exec(before)?.[1] ?? '';
     const bare = word.toLowerCase().replace(/\.$/, '');
     // "Dr. Smith", "e.g. this", and initials ("J. R. R. Tolkien") go on.
     if (match[0] === '.' && (ABBREVIATIONS.has(bare) || /^\p{Lu}$/u.test(word))) continue;
-    ends.push(match.index + match[0].length);
+    ends.push(end);
   }
   return ends;
 }
@@ -51,10 +54,11 @@ function splitLong(text, start) {
 // text (after spaces are collapsed, as the page script measures them).
 function splitSentences(blocks) {
   const sentences = [];
-  blocks.forEach((raw, block) => {
-    const text = clean(raw);
+  for (let block = 0; block < blocks.length && sentences.length < MAX_SENTENCES; block += 1) {
+    const text = clean(blocks[block]);
     let from = 0;
     for (const end of [...sentenceEnds(text), text.length]) {
+      if (sentences.length >= MAX_SENTENCES) break;
       if (end <= from) continue;
       const piece = text.slice(from, end);
       const lead = piece.length - piece.trimStart().length;
@@ -67,7 +71,7 @@ function splitSentences(blocks) {
       }
       from = end;
     }
-  });
+  }
   return sentences;
 }
 
@@ -89,15 +93,24 @@ function sanitizePronunciations(raw) {
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// Whole words, any case, longest first; phonemes become misaki's [word](/phonemes/) markup.
+// Whole words, any case, longest first in one pass; phonemes become misaki's [word](/phonemes/) markup.
 function applyPronunciations(text, entries) {
-  let result = text;
-  for (const { word, say } of [...entries].sort((a, b) => b.word.length - a.word.length)) {
+  if (!entries?.length) return text;
+  const sorted = [...entries].sort((a, b) => b.word.length - a.word.length);
+  const byKey = new Map(sorted.map((entry) => [entry.word.toLowerCase(), entry.say]));
+  const body = sorted.map((entry) => escape(entry.word)).join('|');
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${body})(?![\\p{L}\\p{N}_])`, 'giu');
+  return text.replace(pattern, (found) => {
+    const say = byKey.get(found.toLowerCase());
+    if (!say) return found;
     const phonemes = say.length > 2 && say.startsWith('/') && say.endsWith('/');
-    const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])${escape(word)}(?![\\p{L}\\p{N}_])`, 'giu');
-    result = result.replace(pattern, (found) => (phonemes ? `[${found}](${say})` : say.replace(/[[\]()]/g, '')));
-  }
-  return result;
+    if (phonemes) {
+      const safeWord = found.replace(/[[\]()]/g, '');
+      const safeSay = say.replace(/[()]/g, '');
+      return `[${safeWord}](${safeSay})`;
+    }
+    return say.replace(/[[\]()]/g, '');
+  });
 }
 
 module.exports = { splitSentences, sentenceEnds, sanitizePronunciations, applyPronunciations, MAX_SENTENCE, MAX_PRONUNCIATIONS };
