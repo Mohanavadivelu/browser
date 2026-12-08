@@ -442,9 +442,16 @@ async function start(options = {}) {
     notify('The natural voices are ready. Read aloud uses them from the next sentence.');
     pushState();
   });
-  // What stops reading: the tab closing, going to another page or crashing; going to another tab
-  // pauses it when Settings says so.
-  tabs.on('closed', (tab) => { if (tab.id === readAloud.tabId) readAloud.stop('closed'); });
+  // What stops reading: the tab closing, going to another page, crashing or sleeping; going to
+  // another tab pauses it when Settings says so.
+  tabs.on('closed', (tab) => {
+    if (tab.id === readAloud.tabId) readAloud.stop('closed');
+    if (tab.view?.webContents) permissionLog.clear(tab.view.webContents.id);
+  });
+  tabs.on('slept', (tab, contentsId) => {
+    if (tab.id === readAloud.tabId) readAloud.stop('slept');
+    if (contentsId != null) permissionLog.clear(contentsId);
+  });
   tabs.on('navigated', (tab, _url, { inPage = false } = {}) => { if (!inPage && tab.id === readAloud.tabId) readAloud.stop('navigated'); });
   tabs.on('crashed', (tab) => { if (tab.id === readAloud.tabId) readAloud.stop('crashed'); });
   tabs.on('activated', (id) => {
@@ -631,12 +638,13 @@ async function start(options = {}) {
 
   // Memory saver: background tabs go to sleep after the time set in Settings (sooner while a
   // video plays full screen, if the user chose that).
+  const isTabBusy = (tab) => recording.isRecordingTab(tab.id) || (readAloud.active && readAloud.tabId === tab.id);
   const saverMinutes = () => {
     const minutes = settings.data.memorySaverMinutes;
     if (!settings.data.memoryVideoSleep || !host.mode.htmlFullscreen) return minutes;
     return minutes ? Math.min(minutes, VIDEO_SLEEP_MINUTES) : VIDEO_SLEEP_MINUTES;
   };
-  const memorySaver = new MemorySaver({ tabs, minutes: saverMinutes });
+  const memorySaver = new MemorySaver({ tabs, minutes: saverMinutes, isBusy: isTabBusy });
   memorySaver.start();
 
   // What uses memory (Library › Memory, the tabs' cards), putting other tabs to sleep, and the
@@ -645,10 +653,11 @@ async function start(options = {}) {
     tabs,
     metrics: () => app.getAppMetrics(),
     views: () => [ui, indicator, find, host.splitView, player],
-    isBusy: (tab) => recorder.active && tab.id === tabs.activeId,
+    isBusy: isTabBusy,
   });
   memory.watch({
     limitMB: () => (settings.data.memoryWarn ? settings.data.memoryWarnMB : 0),
+    isFullscreen: () => host.mode.fullscreen || host.mode.htmlFullscreen,
     onHeavy: (tab, kb, limitMB) => {
       if (isLive(ui.webContents)) ui.webContents.send('ui:memory-notice', { tabId: tab.id, mb: Math.round(kb / 1024), limitMB });
     },

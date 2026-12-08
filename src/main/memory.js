@@ -18,7 +18,7 @@ const REASONS = Object.freeze({
   pinned: 'it is pinned',
   loading: 'it is still loading',
   shown: 'it is on screen',
-  busy: 'it is being recorded',
+  busy: 'it is being recorded or read aloud',
   other: 'it cannot sleep',
 });
 
@@ -170,8 +170,19 @@ class MemoryMonitor {
   // { slept, freedKB, stayed: [{ id, title, reason }] }; tabs that never sleep (the browser's own
   // pages, new tab pages) are left out of `stayed`.
   async sleepOthers(keep = []) {
-    const before = this.snapshot();
-    const memoryOf = new Map(before.tabs.map((tab) => [tab.id, tab.shared ? 0 : tab.kb]));
+    const metrics = this.metrics();
+    const byPid = new Map(metrics.map((metric) => [metric.pid, metric.memory.workingSetSize]));
+    const pidGroups = new Map(); // pid -> { kb, remaining: Set<tabId> }
+    const tabPid = new Map(); // tabId -> pid
+    for (const id of this.tabs.order) {
+      const tab = this.tabs.tabs.get(id);
+      const contents = tab?.view?.webContents;
+      if (!tab || tab.sleeping || !isLive(contents)) continue;
+      const pid = contents.getOSProcessId();
+      tabPid.set(id, pid);
+      if (!pidGroups.has(pid)) pidGroups.set(pid, { kb: byPid.get(pid) ?? 0, remaining: new Set() });
+      pidGroups.get(pid).remaining.add(id);
+    }
     let slept = 0;
     let freedKB = 0;
     const stayed = [];
@@ -181,24 +192,34 @@ class MemoryMonitor {
       const reason = await this.whyAwake(id);
       if (reason === 'other' || reason === 'shown') continue;
       if (reason) {
-        stayed.push({ id, title: tab.title || tab.view.webContents.getURL(), reason });
+        const url = isLive(tab.view?.webContents) ? tab.view.webContents.getURL() : '';
+        stayed.push({ id, title: tab.title || url, reason });
         continue;
       }
       if (this.tabs.sleep(id)) {
         slept += 1;
-        freedKB += memoryOf.get(id) ?? 0;
+        const pid = tabPid.get(id);
+        const group = pid != null ? pidGroups.get(pid) : null;
+        if (group) {
+          group.remaining.delete(id);
+          if (group.remaining.size === 0) freedKB += group.kb;
+        }
       }
     }
     return { slept, freedKB, stayed };
   }
 
-  // Starts looking, every WARN_CHECK_MS, whether the tab on screen uses more than `limitMB()`
+  // Starts looking, every WARN_CHECK_MS, whether a tab on screen uses more than `limitMB()`
   // (0: don't look); `onHeavy(tab, kb, limitMB)` hears about each tab once, until its page changes.
-  watch({ limitMB, onHeavy }) {
+  watch({ limitMB, onHeavy, isFullscreen = () => false }) {
+    this.stop();
     this.limitMB = limitMB;
     this.onHeavy = onHeavy;
-    this.tabs.on('navigated', (tab, _url, { inPage = false } = {}) => { if (!inPage) this.warned.delete(tab.id); });
-    this.tabs.on('closed', (tab) => this.warned.delete(tab.id));
+    this.isFullscreen = isFullscreen;
+    this.onNavigated = (tab, _url, { inPage = false } = {}) => { if (!inPage) this.warned.delete(tab.id); };
+    this.onClosed = (tab) => this.warned.delete(tab.id);
+    this.tabs.on('navigated', this.onNavigated);
+    this.tabs.on('closed', this.onClosed);
     this.timer = setInterval(() => this.checkHeavy(), WARN_CHECK_MS);
     this.timer.unref?.();
   }
@@ -206,18 +227,32 @@ class MemoryMonitor {
   stop() {
     clearInterval(this.timer);
     this.timer = null;
+    if (this.onNavigated) {
+      this.tabs.off('navigated', this.onNavigated);
+      this.onNavigated = null;
+    }
+    if (this.onClosed) {
+      this.tabs.off('closed', this.onClosed);
+      this.onClosed = null;
+    }
   }
 
   // Returns the tab it told about, if any.
   checkHeavy() {
     const limit = this.limitMB?.() ?? 0;
-    const tab = this.tabs.active;
-    if (!limit || !tab || tab.kind !== 'web' || tab.sleeping || this.warned.has(tab.id)) return null;
-    const memory = this.tabMemory(tab.id);
-    if (!memory || memory.kb < limit * 1024) return null;
-    this.warned.add(tab.id);
-    this.onHeavy?.(tab, memory.kb, limit);
-    return tab;
+    if (!limit || this.isFullscreen?.()) return null;
+    const active = this.tabs.active;
+    if (!active) return null;
+    const partner = this.tabs.splitPartner?.(active.id) ?? null;
+    for (const tab of partner ? [active, partner] : [active]) {
+      if (tab.kind !== 'web' || tab.sleeping || this.warned.has(tab.id)) continue;
+      const memory = this.tabMemory(tab.id);
+      if (!memory || memory.kb < limit * 1024) continue;
+      this.warned.add(tab.id);
+      this.onHeavy?.(tab, memory.kb, limit);
+      return tab;
+    }
+    return null;
   }
 }
 

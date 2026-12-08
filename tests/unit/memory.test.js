@@ -186,3 +186,54 @@ test('memory settings: defaults, choices and what the settings page may change',
   assert.ok(INTERNAL_PAGES.includes('memory'));
   assert.deepEqual(resolveInput('simple-browser://memory'), { ok: true, internal: 'memory' });
 });
+
+test('sleepOthers counts freed memory when every tab sharing a process sleeps and survives destroyed tabs', async () => {
+  const tabs = fakeTabs([
+    { id: 1, pid: 10, url: 'https://active.example/' },
+    { id: 2, pid: 11, url: 'https://shared.example/a' },
+    { id: 3, pid: 11, url: 'https://shared.example/b' },
+    { id: 4, pid: 12, url: 'https://vanish.example/', title: '' },
+  ], { activeId: 1 });
+  // Simulate tab 4 losing its webContents while whyAwake() awaits pageCanSleep().
+  const origCheck = tabs.pageCanSleep;
+  tabs.pageCanSleep = async (id) => {
+    if (id === 4) {
+      tabs.tabs.get(4).view = null;
+      return false;
+    }
+    return origCheck(id);
+  };
+  const monitor = new MemoryMonitor({
+    tabs,
+    system,
+    metrics: () => [metric(10, 'Tab', 100 * MB), metric(11, 'Tab', 250 * MB), metric(12, 'Tab', 80 * MB)],
+  });
+  const res = await monitor.sleepOthers([1]);
+  assert.deepEqual(tabs.slept, [2, 3]);
+  assert.equal(res.freedKB, 250 * MB, 'both tabs in pid 11 slept, so its 250 MB is counted once');
+  assert.deepEqual(res.stayed, [{ id: 4, title: '', reason: 'typed' }]);
+});
+
+test('checkHeavy defers while fullscreen, checks split partner, and stop() removes listeners', () => {
+  const tabs = fakeTabs([
+    { id: 1, pid: 10, url: 'https://left.example/' },
+    { id: 2, pid: 11, url: 'https://right.example/' },
+  ], { activeId: 1 });
+  tabs.splitPartner = (id) => (id === 1 ? tabs.tabs.get(2) : id === 2 ? tabs.tabs.get(1) : null);
+  let fullscreen = true;
+  const heard = [];
+  const monitor = new MemoryMonitor({
+    tabs,
+    system,
+    metrics: () => [metric(10, 'Tab', 400 * MB), metric(11, 'Tab', 1800 * MB)],
+  });
+  monitor.watch({ limitMB: () => 1500, isFullscreen: () => fullscreen, onHeavy: (tab) => heard.push(tab.id) });
+  assert.equal(monitor.checkHeavy(), null, 'deferred while fullscreen');
+  fullscreen = false;
+  assert.equal(monitor.checkHeavy()?.id, 2, 'split partner over the limit is caught');
+  assert.deepEqual(heard, [2]);
+  const before = tabs.listenerCount('navigated');
+  monitor.stop();
+  assert.equal(tabs.listenerCount('navigated'), before - 1);
+  assert.equal(tabs.listenerCount('closed'), 0);
+});

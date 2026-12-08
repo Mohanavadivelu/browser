@@ -8,8 +8,10 @@ let tabCardTimer = null;
 let tabCardNode = null; // the tab the card is (or is about to be) shown for
 let tabCardSeq = 0;
 let memNoticeTab = null;
+let memNoticeUrl = '';
 
 function formatMB(kb) {
+  if (kb <= 0) return '0 MB';
   const mb = kb / 1024;
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.max(1, Math.round(mb))} MB`;
 }
@@ -52,7 +54,10 @@ function showTabCard(tab, node, memory) {
   } else {
     text.textContent = '';
   }
-  $('tabCardState').textContent = !asleep && (memory?.playing || tab.audible) ? (tab.muted ? 'Muted' : 'Playing sound') : '';
+  $('tabCardState').textContent = asleep ? ''
+    : tab.muted ? 'Muted'
+    : (memory?.playing || tab.audible) ? 'Playing sound'
+    : '';
   card.hidden = false;
   const box = node.getBoundingClientRect();
   const left = Math.max(8, Math.min(box.left, window.innerWidth - card.offsetWidth - 8));
@@ -74,14 +79,15 @@ function hideTabCard() {
 
 // After the strip is drawn: a card whose tab is no longer there goes too.
 function followTabCard() {
-  if (tabCardNode && !tabCardNode.isConnected) hideTabCard();
+  if (tabCardNode && (!tabCardNode.isConnected || state?.fullscreen || state?.htmlFullscreen)) hideTabCard();
 }
 
 // ---------- The notice for a tab using a lot of memory ----------
 function showMemNotice({ tabId, mb, limitMB }) {
-  if (tabId !== state?.activeId) return;
+  if (tabId !== state?.activeId && tabId !== splitPartnerOf(activeTab())?.id) return;
   memNoticeTab = tabId;
-  const amount = (value) => (value >= 1000 ? `${(value / 1024).toFixed(1)} GB` : `${value} MB`);
+  memNoticeUrl = state?.tabs.find((tab) => tab.id === tabId)?.url ?? '';
+  const amount = (value) => (value >= 1024 ? `${(value / 1024).toFixed(1)} GB` : `${value} MB`);
   $('memNoticeText').replaceChildren(
     element('strong', '', `This tab is using ${amount(mb)} of memory`),
     `, more than the ${amount(limitMB)} you set. Reloading it often frees most of it, but anything not saved in it is lost.`,
@@ -95,14 +101,19 @@ function showMemNotice({ tabId, mb, limitMB }) {
 function hideMemNotice() {
   if (memNoticeTab === null) return;
   memNoticeTab = null;
+  memNoticeUrl = '';
   $('memNotice').hidden = true;
   requestOverlay('memnotice', 0);
 }
 
-// Another tab on screen: the notice was about the one before.
+// Another tab on screen, or the noticed tab navigated: the notice was about the page before.
 function followMemNotice() {
-  if (memNoticeTab !== null && (state?.activeId !== memNoticeTab || state.fullscreen || state.htmlFullscreen)) hideMemNotice();
-  else if (memNoticeTab !== null) $('memNotice').style.top = `${chromeHeight()}px`;
+  if (state?.fullscreen || state?.htmlFullscreen) hideTabCard();
+  if (memNoticeTab === null) return;
+  const tab = state?.tabs.find((other) => other.id === memNoticeTab);
+  const shown = tab && (tab.id === state?.activeId || splitPartnerOf(activeTab())?.id === tab.id);
+  if (!shown || tab.url !== memNoticeUrl || state.fullscreen || state.htmlFullscreen) hideMemNotice();
+  else $('memNotice').style.top = `${chromeHeight()}px`;
 }
 
 $('memNoticeReload').addEventListener('click', () => {

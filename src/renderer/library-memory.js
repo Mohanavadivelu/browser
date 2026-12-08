@@ -6,12 +6,15 @@
 // swapped from under a click.
 const MEMORY_REFRESH_MS = 2000;
 let memoryTimer = null;
+let memoryLoadSeq = 0;
 let memoryAsleepShown = false;
 const memoryRows = new Map(); // tab id -> { node, parts }
+const sleepingIds = new Set();
 
 const formatKB = (kb) => formatBytes(kb * 1024);
 
 function stopMemory() {
+  memoryLoadSeq += 1;
   clearTimeout(memoryTimer);
   memoryTimer = null;
 }
@@ -19,13 +22,14 @@ function stopMemory() {
 async function loadMemory() {
   stopMemory();
   if (current !== 'memory' || document.visibilityState === 'hidden') return;
+  const seq = ++memoryLoadSeq;
   let snapshot = null;
   try {
     snapshot = await api.memory.snapshot();
   } catch {
     snapshot = null;
   }
-  if (current !== 'memory') return;
+  if (seq !== memoryLoadSeq || current !== 'memory' || document.visibilityState === 'hidden') return;
   if (snapshot) renderMemory(snapshot);
   memoryTimer = setTimeout(loadMemory, MEMORY_REFRESH_MS);
 }
@@ -51,8 +55,13 @@ function memoryRow(tab) {
   const cpu = element('span', 'num cpu');
   const actions = element('div', 'actions');
   const sleep = button('Sleep', async () => {
+    sleepingIds.add(tab.id);
     sleep.disabled = true;
-    await api.memory.sleep(tab.id).catch(() => null);
+    try {
+      await api.memory.sleep(tab.id).catch(() => null);
+    } finally {
+      sleepingIds.delete(tab.id);
+    }
     loadMemory();
   });
   const close = button('✕', async () => {
@@ -69,7 +78,19 @@ function memoryRow(tab) {
 
 function updateMemoryRow(row, tab, largest) {
   const { fav, name, meta, tags, fill, mb, cpu, sleep } = row.parts;
-  if (tab.favicon && fav.tagName === 'IMG' && fav.src !== tab.favicon) fav.src = tab.favicon;
+  if (tab.favicon && fav.tagName !== 'IMG') {
+    const img = element('img', 'fav');
+    img.src = tab.favicon;
+    img.alt = '';
+    fav.replaceWith(img);
+    row.parts.fav = img;
+  } else if (tab.favicon && fav.tagName === 'IMG' && fav.src !== tab.favicon) {
+    fav.src = tab.favicon;
+  } else if (!tab.favicon && fav.tagName === 'IMG') {
+    const letter = element('span', 'fav', (tab.title || '?').trim().charAt(0).toUpperCase());
+    fav.replaceWith(letter);
+    row.parts.fav = letter;
+  }
   name.textContent = tab.title;
   meta.textContent = tab.site;
   const labels = [];
@@ -87,10 +108,14 @@ function updateMemoryRow(row, tab, largest) {
   mb.textContent = formatKB(tab.kb);
   cpu.textContent = `${tab.cpu}%`;
   row.node.classList.toggle('on-screen', tab.shown);
-  // The browser's own page, and a page on screen, cannot sleep.
-  const canSleep = !tab.internal && !tab.shown;
+  // The browser's own page, pinned tabs, and a page on screen cannot sleep.
+  const canSleep = !tab.internal && !tab.shown && !tab.pinned && !sleepingIds.has(tab.id);
   sleep.disabled = !canSleep;
-  sleep.title = tab.internal ? 'The browser\'s own page' : tab.shown ? 'It is on screen' : tab.playing ? 'Stops the sound; the tab opens where it was' : 'Frees its memory; the tab opens where it was';
+  sleep.title = tab.internal ? 'The browser\'s own page'
+    : tab.shown ? 'It is on screen'
+    : tab.pinned ? 'Pinned tabs stay awake'
+    : tab.playing ? 'Stops the sound; the tab opens where it was'
+    : 'Frees its memory; the tab opens where it was';
 }
 
 function renderMemory(snapshot) {

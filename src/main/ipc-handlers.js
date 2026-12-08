@@ -91,7 +91,11 @@ function registerIpcHandlers(ipc, ctx) {
   ipc.handle('tabs:toggle-mute', TOOLBAR, tabId, (_e, id) => tabs.toggleMute(id));
   // Pinned tabs, sleeping tabs and tab groups (the tab strip's right-click menu and group chips).
   ipc.handle('tabs:pin', TOOLBAR, tabIdAndBool, (_e, id, pinned) => tabs.pin(id, pinned));
-  ipc.handle('tabs:sleep', TOOLBAR, tabId, async (_e, id) => (await tabs.canSleep(id)) && tabs.sleep(id));
+  ipc.handle('tabs:sleep', TOOLBAR, tabId, async (_e, id) => {
+    const result = await memory.sleep(id, { allowPlaying: true });
+    if (!result.ok && result.reason) notify(`That tab stayed awake: ${REASONS[result.reason] ?? REASONS.other}.`);
+    return result.ok;
+  });
   // Memory: the other tabs to sleep (from a tab's menu or the notice), one tab's memory (its card
   // in the strip), and Library › Memory.
   ipc.handle('tabs:sleep-others', TOOLBAR, tabId, async (_e, id) => {

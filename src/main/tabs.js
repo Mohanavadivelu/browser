@@ -622,12 +622,15 @@ class TabManager extends EventEmitter {
   sleep(id) {
     const tab = this.tabs.get(id);
     const contents = tab?.view?.webContents;
-    if (!tab || tab.sleeping || this.isShown(id) || !isLive(contents)) return false;
+    if (!tab || tab.kind !== 'web' || tab.sleeping || tab.pinned || tab.crashed || this.isShown(id) || !isLive(contents)) return false;
+    const url = contents.getURL();
+    if (!/^https?:/i.test(url)) return false;
     const history = contents.navigationHistory;
+    const contentsId = contents.id;
     tab.sleeping = {
       entries: history.getAllEntries(),
       index: history.getActiveIndex(),
-      url: contents.getURL(),
+      url,
       zoom: contents.getZoomFactor(),
       muted: contents.isAudioMuted(),
       scroll: tab.scrolledTo ?? null,
@@ -637,7 +640,7 @@ class TabManager extends EventEmitter {
     tab.view = null; // before the page goes, so its closing doesn't close the tab
     this.host.removeContentView(view);
     contents.close();
-    this.emit('slept', tab);
+    this.emit('slept', tab, contentsId);
     this.emit('change');
     return true;
   }
