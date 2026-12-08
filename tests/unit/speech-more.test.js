@@ -434,4 +434,49 @@ test('the new settings and what the player may send', () => {
   assert.equal(validators.speechSave('here'), true);
   assert.equal(validators.speechSave('selection'), false);
   assert.equal(validators.speechSave(), false);
+  assert.equal(audioFileName('CON.2026'), 'CON.2026 (audio).wav');
+  assert.equal(audioFileName('NUL.txt'), 'NUL.txt (audio).wav');
+  assert.equal(audioFileName('a\u202eb'), 'a b.wav');
+});
+
+test('SpeechService release drops queued work instead of respawning and ignores old child exit', async () => {
+  const { EventEmitter } = require('node:events');
+  const forks = [];
+  const fork = () => {
+    const child = new EventEmitter();
+    child.killed = false;
+    child.kill = () => { child.killed = true; };
+    child.postMessage = (message) => {
+      if (message.type === 'init') queueMicrotask(() => child.emit('message', { id: message.id, ok: true }));
+    };
+    forks.push(child);
+    return child;
+  };
+  const service = new SpeechService({ modelDir: 'x', fork });
+  const first = service.speak('one', { voice: 'af_heart', speed: 1 });
+  const second = service.speak('two', { voice: 'af_heart', speed: 1 });
+  const child1 = forks[0];
+  service.release();
+  child1.emit('exit', 0);
+  await assert.rejects(first, /stopped/);
+  await assert.rejects(second, /stopped/);
+  assert.equal(forks.length, 1, 'release() must not respawn a second worker for dropped queued requests');
+
+  // A delayed exit from oldChild after newChild started must not reject newChild's request.
+  const service2 = new SpeechService({ modelDir: 'x', fork });
+  const p1 = service2.speak('a', { voice: 'af_heart', speed: 1 });
+  const oldChild = forks.at(-1);
+  service2.release();
+  await assert.rejects(p1, /stopped/);
+  const p2 = service2.speak('b', { voice: 'af_heart', speed: 1 });
+  const newChild = forks.at(-1);
+  assert.notEqual(newChild, oldChild);
+  oldChild.emit('exit', 0);
+  let settled = false;
+  p2.catch(() => { settled = true; });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(settled, false, 'new child request stays alive after old child exits');
+  service2.release();
+  newChild.emit('exit', 0);
+  await assert.rejects(p2, /stopped/);
 });

@@ -10,6 +10,7 @@ const path = require('node:path');
 const { G2P } = require('./g2p-en');
 const { tokenIds, splitPhonemes } = require('./vocab');
 const { applyPronunciations } = require('./speech-text');
+const { isVoice } = require('./voices');
 
 const SAMPLE_RATE = 24000;
 const STYLE_SIZE = 256;
@@ -26,6 +27,7 @@ try {
 
 let modelDir = null;
 let session = null;
+let sessionPromise = null;
 let ort = null;
 const g2p = {};
 const voices = new Map();
@@ -38,39 +40,63 @@ function phonemizer(british) {
 
 async function ensureSession() {
   if (session) return session;
-  ort ??= require('onnxruntime-node');
-  session = await ort.InferenceSession.create(path.join(modelDir, 'model.onnx'), {
-    executionProviders: ['cpu'], graphOptimizationLevel: 'all', interOpNumThreads: 1, intraOpNumThreads: THREADS,
-  });
-  return session;
+  if (!sessionPromise) {
+    ort ??= require('onnxruntime-node');
+    sessionPromise = ort.InferenceSession.create(path.join(modelDir, 'model.onnx'), {
+      executionProviders: ['cpu'], graphOptimizationLevel: 'all', interOpNumThreads: 1, intraOpNumThreads: THREADS,
+    }).then((created) => {
+      session = created;
+      return created;
+    }).catch((error) => {
+      sessionPromise = null;
+      throw error;
+    });
+  }
+  return sessionPromise;
 }
 
 function voice(id) {
+  if (!isVoice(id)) throw new Error(`Unknown voice: ${id}`);
   if (!voices.has(id)) {
     const raw = fs.readFileSync(path.join(modelDir, 'voices', `${id}.bin`));
-    voices.set(id, new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)));
+    const pack = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+    if (pack.length < STYLE_SIZE) throw new Error(`Voice file ${id}.bin is incomplete.`);
+    voices.set(id, pack);
   }
   return voices.get(id);
 }
 
 async function speak({ text, voice: voiceId, speed, pronunciations }) {
+  if (!isVoice(voiceId)) throw new Error(`Unknown voice: ${voiceId}`);
+  const rate = Number.isFinite(speed) ? Math.max(0.25, Math.min(4, speed)) : 1;
   const british = voiceId.startsWith('b');
   const phonemes = phonemizer(british).phonemize(applyPronunciations(text, pronunciations ?? []));
   const model = await ensureSession();
   const pack = voice(voiceId);
+  const maxRow = Math.floor(pack.length / STYLE_SIZE) - 1;
   const parts = [];
   for (const chunk of splitPhonemes(phonemes)) {
     const ids = tokenIds(chunk);
     if (!ids.length) continue;
     const tokens = BigInt64Array.from([0, ...ids, 0].map(BigInt));
-    const row = ids.length - 1;
+    const row = Math.min(ids.length - 1, maxRow);
     const style = pack.slice(row * STYLE_SIZE, (row + 1) * STYLE_SIZE);
-    const result = await model.run({
-      input_ids: new ort.Tensor('int64', tokens, [1, tokens.length]),
-      style: new ort.Tensor('float32', style, [1, STYLE_SIZE]),
-      speed: new ort.Tensor('float32', Float32Array.of(speed), [1]),
-    });
-    parts.push(result[model.outputNames[0]].data);
+    const inputIds = new ort.Tensor('int64', tokens, [1, tokens.length]);
+    const styleTensor = new ort.Tensor('float32', style, [1, STYLE_SIZE]);
+    const speedTensor = new ort.Tensor('float32', Float32Array.of(rate), [1]);
+    let result = null;
+    try {
+      result = await model.run({ input_ids: inputIds, style: styleTensor, speed: speedTensor });
+      const outTensor = result[model.outputNames[0]];
+      parts.push(new Float32Array(outTensor.data));
+    } finally {
+      inputIds.dispose?.();
+      styleTensor.dispose?.();
+      speedTensor.dispose?.();
+      if (result) {
+        for (const tensor of Object.values(result)) tensor?.dispose?.();
+      }
+    }
   }
   const length = parts.reduce((n, part) => n + part.length, 0);
   const samples = new Float32Array(length);

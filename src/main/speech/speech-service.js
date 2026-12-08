@@ -42,6 +42,7 @@ class SpeechService extends EventEmitter {
     child.on('exit', () => {
       if (this.child === child) this.child = null;
       for (const [id, request] of this.pending) {
+        if (request.child !== child) continue;
         clearTimeout(request.timer);
         request.reject(new Error('The speech engine stopped.'));
         this.pending.delete(id);
@@ -57,10 +58,14 @@ class SpeechService extends EventEmitter {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        if (this.child === child) {
+          this.child = null;
+          child.kill();
+        }
         reject(new Error('The speech engine took too long.'));
       }, REQUEST_TIMEOUT_MS);
       timer.unref?.();
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(id, { child, resolve, reject, timer });
       child.postMessage({ ...message, id });
     });
   }
@@ -98,7 +103,7 @@ class SpeechService extends EventEmitter {
   scheduleIdle() {
     clearTimeout(this.idleTimer);
     if (this.pending.size || this.waiting.length || this.busy) return;
-    this.idleTimer = setTimeout(() => this.release(), this.idleMs);
+    this.idleTimer = setTimeout(() => this.release({ dropWaiting: false }), this.idleMs);
     this.idleTimer.unref?.();
   }
 
@@ -116,11 +121,23 @@ class SpeechService extends EventEmitter {
     return (await this.request({ type: 'probe' })).runtime === true;
   }
 
-  release() {
+  release({ dropWaiting = true } = {}) {
     clearTimeout(this.idleTimer);
+    if (dropWaiting && this.waiting.length) {
+      const dropped = this.waiting.splice(0);
+      for (const request of dropped) request.reject(new Error('The speech engine stopped.'));
+    }
     const child = this.child;
     this.child = null;
-    child?.kill();
+    if (child) {
+      for (const [id, request] of this.pending) {
+        if (request.child !== child) continue;
+        clearTimeout(request.timer);
+        request.reject(new Error('The speech engine stopped.'));
+        this.pending.delete(id);
+      }
+      child.kill();
+    }
   }
 }
 

@@ -155,36 +155,57 @@ class ModelStore extends EventEmitter {
       if (have > 0) headers.Range = `bytes=${have}-`;
       const response = await this.fetch(file.url, { headers, signal, cache: 'no-store' });
       if (signal.aborted) throw new DownloadCancelled();
+      if (response.status === 416) {
+        fs.rmSync(part, { force: true });
+        throw new Error('A voice file stopped before the end. Try again to start fresh.');
+      }
       if (response.status === 200 && have > 0) {
         // The server sent the whole file again: start over.
         have = 0;
         fs.rmSync(part, { force: true });
-      } else if (response.status !== 200 && response.status !== 206) {
+      } else if (response.status === 206) {
+        if (have === 0) throw new Error('The server returned an unexpected byte range for a voice file.');
+        const range = response.headers?.get?.('content-range') ?? '';
+        if (range) {
+          const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(range);
+          if (!match || Number(match[1]) !== have || Number(match[3]) !== file.size) {
+            throw new Error('The server returned an unexpected byte range for a voice file.');
+          }
+        }
+      } else if (response.status !== 200) {
         throw new Error(`The voice files could not be downloaded (HTTP ${response.status}).`);
       }
-      const out = fs.createWriteStream(part, { flags: have > 0 ? 'a' : 'w' });
+      if (!response.body) throw new Error('The voice file download had no body.');
+      const handle = await fs.promises.open(part, have > 0 ? 'a' : 'w');
+      const reader = response.body.getReader();
       let written = have;
+      let oversized = false;
       try {
-        const reader = response.body.getReader();
         for (;;) {
           if (signal.aborted) throw new DownloadCancelled();
           const { done, value } = await reader.read();
           if (done) break;
           written += value.byteLength;
-          if (written > file.size) throw new Error('A voice file was larger than expected.');
-          if (!out.write(value)) await new Promise((resolve) => { out.once('drain', () => resolve(undefined)); });
+          if (written > file.size) {
+            oversized = true;
+            throw new Error('A voice file was larger than expected.');
+          }
+          await handle.write(value);
           onBytes(written);
         }
       } catch (error) {
         if (signal.aborted) throw new DownloadCancelled();
         throw error;
       } finally {
-        await new Promise((resolve) => { out.end(() => resolve(undefined)); });
+        await reader.cancel().catch(() => {});
+        await handle.close().catch(() => {});
+        if (oversized) fs.rmSync(part, { force: true });
       }
       if (signal.aborted) throw new DownloadCancelled();
     }
     if (fs.statSync(part).size !== file.size) throw new Error('A voice file stopped before the end. Try again to go on from there.');
-    const digest = await sha256(part);
+    const digest = await sha256(part, signal);
+    if (signal.aborted) throw new DownloadCancelled();
     if (digest !== file.sha256) {
       fs.rmSync(part, { force: true });
       throw new Error('A voice file did not match its checksum, so it was not used.');
@@ -195,17 +216,35 @@ class ModelStore extends EventEmitter {
   // Deletes the files (Settings > Read aloud > Remove).
   remove() {
     this.cancel();
-    fs.rmSync(this.dir, { recursive: true, force: true });
+    this.download = null;
+    try {
+      fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    } catch (error) {
+      console.error(`Could not remove the speech model folder: ${error instanceof Error ? error.message : String(error)}`);
+    }
     this.readyCache = null;
     this.error = null;
     this.emit('change', this.status());
   }
 }
 
-function sha256(file) {
+function sha256(file, signal) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DownloadCancelled());
+      return;
+    }
     const hash = crypto.createHash('sha256');
-    fs.createReadStream(file).on('data', (chunk) => hash.update(chunk)).on('error', reject).on('end', () => resolve(hash.digest('hex')));
+    const stream = fs.createReadStream(file);
+    const onAbort = () => {
+      stream.destroy(new DownloadCancelled());
+    };
+    const cleanup = () => signal?.removeEventListener('abort', onAbort);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    stream
+      .on('data', (chunk) => hash.update(chunk))
+      .on('error', (error) => { cleanup(); reject(error); })
+      .on('end', () => { cleanup(); resolve(hash.digest('hex')); });
   });
 }
 

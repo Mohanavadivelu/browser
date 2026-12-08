@@ -16,12 +16,16 @@ const CHARS_PER_SECOND = 15; // as in read-aloud.js: about how fast a voice read
 const SENTENCE_GAP = 0.12; // seconds of silence between sentences
 const BLOCK_GAP = 0.45; // and between paragraphs
 const MAX_NAME = 120;
+const MAX_WAV_DATA_BYTES = 0xffffffff - HEADER_BYTES;
 
 // A file name for a page's audio: its title, without what Windows doesn't allow in a name.
 function audioFileName(title) {
-  let base = String(title ?? '').replace(/[\u0000-\u001f<>:"/\\|?*]+/g, ' ').replace(/\s+/g, ' ').trim();
+  let base = String(title ?? '')
+    .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069<>:"/\\|?*]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   base = base.slice(0, MAX_NAME).replace(/[. ]+$/, '').trim() || 'Read aloud';
-  if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(base)) base = `${base} (audio)`;
+  if (/^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?=\.|$)/i.test(base)) base = `${base} (audio)`;
   return `${base}.wav`;
 }
 
@@ -93,6 +97,8 @@ class AudioExport extends EventEmitter {
     this.run = 0;
     /** @type {fs.promises.FileHandle | null} */
     this.handle = null;
+    /** @type {Promise<unknown>} */
+    this.io = Promise.resolve();
     this.error = '';
   }
 
@@ -146,6 +152,12 @@ class AudioExport extends EventEmitter {
     this.resume();
   }
 
+  withIo(fn) {
+    const next = this.io.catch(() => {}).then(fn);
+    this.io = next.catch(() => {});
+    return next;
+  }
+
   resume() {
     if (this.state !== 'progressing' || !this.paused) return;
     this.paused = false;
@@ -171,10 +183,11 @@ class AudioExport extends EventEmitter {
   }
 
   async make(run) {
-    if (!this.handle) {
+    await this.withIo(async () => {
+      if (run !== this.run || this.state !== 'progressing' || this.handle) return;
       this.handle = await fs.promises.open(this.tempPath, 'w');
       await this.handle.write(wavHeader(0, this.sampleRate), 0, HEADER_BYTES, 0);
-    }
+    });
     while (run === this.run && this.state === 'progressing' && this.done < this.sentences.length) {
       const sentence = this.sentences[this.done];
       const began = this.now();
@@ -185,10 +198,13 @@ class AudioExport extends EventEmitter {
       const previous = this.sentences[this.done - 1];
       const gap = !previous ? 0 : previous.block === sentence.block ? SENTENCE_GAP : BLOCK_GAP;
       const bytes = pcm16(audio.samples, this.sampleRate, gap);
-      const handle = this.handle;
-      if (!handle) return;
-      await handle.write(bytes, 0, bytes.length, HEADER_BYTES + this.written);
-      if (run !== this.run || this.state !== 'progressing') return;
+      if (this.written + bytes.length > MAX_WAV_DATA_BYTES) throw new Error('the audio is too long for a WAV file');
+      const wrote = await this.withIo(async () => {
+        if (run !== this.run || this.state !== 'progressing' || !this.handle) return false;
+        await this.handle.write(bytes, 0, bytes.length, HEADER_BYTES + this.written);
+        return true;
+      });
+      if (!wrote || run !== this.run || this.state !== 'progressing') return;
       this.written += bytes.length;
       this.done += 1;
       this.charsDone += sentence.text.length;
@@ -199,16 +215,20 @@ class AudioExport extends EventEmitter {
   }
 
   async finish() {
-    const handle = this.handle;
-    this.handle = null;
-    if (!handle) return;
-    await handle.write(wavHeader(this.written, this.sampleRate), 0, HEADER_BYTES, 0);
-    await handle.close();
-    if (this.state !== 'progressing') {
-      fs.rm(this.tempPath, { force: true }, () => {});
-      return;
-    }
-    await fs.promises.rename(this.tempPath, this.savePath);
+    const completed = await this.withIo(async () => {
+      const handle = this.handle;
+      this.handle = null;
+      if (!handle) return false;
+      await handle.write(wavHeader(this.written, this.sampleRate), 0, HEADER_BYTES, 0);
+      await handle.close();
+      if (this.state !== 'progressing') {
+        fs.rm(this.tempPath, { force: true }, () => {});
+        return false;
+      }
+      await fs.promises.rename(this.tempPath, this.savePath);
+      return this.state === 'progressing';
+    });
+    if (!completed) return;
     this.state = 'completed';
     this.paused = false;
     this.emit('updated', {}, 'progressing');
@@ -225,14 +245,17 @@ class AudioExport extends EventEmitter {
     this.state = state;
     this.error = reason;
     this.run += 1;
-    const handle = this.handle;
-    this.handle = null;
-    // Windows can't delete a file that is still open.
-    const closed = handle ? handle.close().catch(() => {}) : Promise.resolve();
-    closed.then(() => fs.rm(this.tempPath, { force: true }, () => {
-      if (state === 'interrupted') this.emit('updated', {}, 'interrupted');
-      this.emit('done', {}, state);
-    }));
+    // Wait for any in-flight file I/O (not speech synthesis) before closing and deleting the temp file.
+    this.withIo(async () => {
+      const handle = this.handle;
+      this.handle = null;
+      if (handle) await handle.close().catch(() => {});
+    }).then(() => {
+      fs.rm(this.tempPath, { force: true }, () => {
+        if (state === 'interrupted') this.emit('updated', {}, 'interrupted');
+        this.emit('done', {}, state);
+      });
+    });
   }
 
   update() {
