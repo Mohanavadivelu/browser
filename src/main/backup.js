@@ -53,13 +53,32 @@ function parseBackup(text) {
     return { ok: false, reason: 'not-json' };
   }
   if (raw?.format !== FORMAT) return { ok: false, reason: 'not-a-backup' };
-  if (raw.version !== VERSION) return { ok: false, reason: 'newer-version' };
+  if (typeof raw.version !== 'number') return { ok: false, reason: 'not-a-backup' };
+  if (raw.version > VERSION) return { ok: false, reason: 'newer-version' };
+  if (raw.version !== VERSION) return { ok: false, reason: 'not-a-backup' };
   // The same checks as the browser's own settings file.
   const clean = sanitizeSettings({ ...(raw.settings ?? {}), bookmarks: raw.bookmarks, pinnedTabs: raw.pinnedTabs });
   const settings = pickEditable(clean);
   for (const key of EXTRA_SETTINGS) settings[key] = clean[key];
-  const downloads = (Array.isArray(raw.downloads) ? raw.downloads : []).map(sanitizeEntry).filter(Boolean)
-    .filter((entry) => ['completed', 'cancelled', 'interrupted'].includes(entry.state)).slice(0, 100);
+  // Backup downloads are metadata only: never trust local paths, UNC paths, or resume/auto-open state from a file.
+  const downloads = (Array.isArray(raw.downloads) ? raw.downloads : [])
+    .map((rawEntry) => (rawEntry && typeof rawEntry === 'object' ? sanitizeEntry({ ...rawEntry, path: '', saveDir: '' }) : null))
+    .filter(Boolean)
+    .filter((entry) => ['completed', 'cancelled', 'interrupted'].includes(entry.state))
+    .map((entry) => ({
+      ...entry,
+      path: '',
+      saveDir: '',
+      urlChain: [entry.url],
+      etag: '',
+      lastModified: '',
+      startTime: 0,
+      received: 0,
+      openWhenDone: false,
+      kept: false,
+      parts: null,
+    }))
+    .slice(0, 100);
   const history = Array.isArray(raw.history)
     ? raw.history
       .filter((entry) => entry && typeof entry.url === 'string' && isAllowedUrl(entry.url) && Number.isFinite(entry.time) && entry.time > 0)

@@ -353,7 +353,58 @@ test('downloads from a backup are listed as finished, without their old numbers'
   assert.equal(manager.importEntries([finishedDownload('a.zip'), { ...finishedDownload('b.zip'), state: 'interrupted' }]), 2);
   const listed = manager.exportEntries();
   assert.deepEqual(listed.map((entry) => [entry.filename, entry.state]), [['a.zip', 'completed'], ['b.zip', 'interrupted']]);
-  assert.ok(listed.every((entry) => entry.id === undefined && entry.isPrivate === undefined));
+  assert.ok(listed.every((entry) => entry.id === undefined && entry.isPrivate === undefined && entry.path === ''));
+});
+
+test('backup downloads strip local/UNC paths and resume state so restoring cannot touch local files', () => {
+  const dir = tempDir();
+  try {
+    const victim = path.join(dir, 'important.txt');
+    fs.writeFileSync(victim, 'keep-me');
+    const crafted = {
+      format: FORMAT,
+      version: 1,
+      downloads: [
+        { ...finishedDownload('doc.pdf'), state: 'interrupted', path: victim, received: 1, etag: '"e1"', openWhenDone: true },
+        { ...finishedDownload('smb.pdf'), state: 'completed', path: '\\\\attacker.example\\share\\smb.pdf' },
+      ],
+    };
+    const parsed = parseBackup(JSON.stringify(crafted));
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.backup.downloads.length, 2);
+    for (const entry of parsed.backup.downloads) {
+      assert.equal(entry.path, '');
+      assert.equal(entry.saveDir, '');
+      assert.equal(entry.etag, '');
+      assert.equal(entry.received, 0);
+      assert.equal(entry.openWhenDone, false);
+    }
+
+    const manager = new DownloadManager({ startDownload: () => {} });
+    assert.equal(manager.importEntries(parsed.backup.downloads), 2);
+    const items = manager.list();
+    const interrupted = items.find((item) => item.filename === 'doc.pdf');
+    const completed = items.find((item) => item.filename === 'smb.pdf');
+    assert.equal(interrupted.retry, 'restart', 'cannot truncate/resume arbitrary local file');
+    assert.equal(completed.missing, true, 'completed backup entry without local file is marked missing');
+
+    // Removing the imported interrupted entry must not touch any local file.
+    assert.equal(manager.remove(interrupted.id), true);
+    assert.equal(fs.readFileSync(victim, 'utf8'), 'keep-me');
+
+    // Invalid backup versions are distinguished from newer versions.
+    assert.deepEqual(parseBackup(JSON.stringify({ format: FORMAT, version: 0 })), { ok: false, reason: 'not-a-backup' });
+    assert.deepEqual(parseBackup(JSON.stringify({ format: FORMAT })), { ok: false, reason: 'not-a-backup' });
+
+    // sanitizeEntry itself rejects UNC, device, and ADS paths.
+    const { sanitizeEntry } = require('../../src/main/download-manager');
+    assert.equal(sanitizeEntry({ ...finishedDownload('a.pdf'), path: '\\\\attacker\\share\\a.pdf' }), null);
+    assert.equal(sanitizeEntry({ ...finishedDownload('a.pdf'), path: '//attacker/share/a.pdf' }), null);
+    assert.equal(sanitizeEntry({ ...finishedDownload('a.pdf'), path: '\\\\?\\C:\\a.pdf' }), null);
+    assert.equal(sanitizeEntry({ ...finishedDownload('a.pdf'), path: path.join(dir, 'evil.exe::$DATA') }), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('restore is asked for by part, and only for the parts a backup has', () => {

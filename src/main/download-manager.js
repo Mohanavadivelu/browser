@@ -38,13 +38,21 @@ const CHECKSUM_RESULTS = new Set(['', 'checking', 'match', 'mismatch', 'error'])
 const text = (value, max = MAX_TEXT) => (typeof value === 'string' && value.length <= max ? value : '');
 const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
 
+// Rejects relative paths, Windows UNC/device paths (\\server\share, \\?\...), and NTFS ADS (:).
+function isSafeLocalPath(filePath) {
+  if (!path.isAbsolute(filePath)) return false;
+  if (/^(?:\\\\|\/\/)/.test(filePath)) return false;
+  const afterDrive = /^[a-zA-Z]:[\\/]/.test(filePath) ? filePath.slice(2) : filePath;
+  return !afterDrive.includes(':');
+}
+
 // A saved entry from downloads.json, or null if it is not one this version would have written.
 function sanitizeEntry(raw) {
   if (raw === null || typeof raw !== 'object') return null;
   const url = text(raw.url);
   const savePath = text(raw.path);
   const filename = text(raw.filename, 260);
-  if (!isAllowedUrl(url) || !filename || (savePath && !path.isAbsolute(savePath))) return null;
+  if (!isAllowedUrl(url) || !filename || (savePath && !isSafeLocalPath(savePath))) return null;
   const urlChain = Array.isArray(raw.urlChain) ? raw.urlChain.filter((link) => typeof link === 'string' && link.length <= MAX_TEXT && isAllowedUrl(link)).slice(0, 20) : [];
   return {
     filename,
@@ -67,7 +75,7 @@ function sanitizeEntry(raw) {
     parts: sanitizeParts(raw.parts, count(raw.total)),
     // Added from the Add links dialog: the folder it goes into, when it may start, and whether
     // it waits for the schedule (a start time, or the night) before it starts.
-    saveDir: typeof raw.saveDir === 'string' && raw.saveDir.length <= MAX_TEXT && path.isAbsolute(raw.saveDir) ? raw.saveDir : '',
+    saveDir: typeof raw.saveDir === 'string' && raw.saveDir.length <= MAX_TEXT && isSafeLocalPath(raw.saveDir) ? raw.saveDir : '',
     startAt: count(raw.startAt),
     deferred: raw.deferred === true,
     order: Number.isFinite(raw.order) ? raw.order : 0,
@@ -964,7 +972,7 @@ class DownloadManager extends EventEmitter {
     record.item = null;
     this.records.delete(id);
     if (item) item.cancel();
-    else if (record.entry.state === 'interrupted') removeQuietly(partialFileOf(record.entry));
+    else if (record.entry.state === 'interrupted' && record.entry.path) removeQuietly(partialFileOf(record.entry));
     this.changed();
     return true;
   }
@@ -975,22 +983,48 @@ class DownloadManager extends EventEmitter {
     return [...this.records.values()]
       .filter(({ entry }) => !entry.isPrivate && ['completed', 'cancelled', 'interrupted'].includes(entry.state))
       .map(({ entry }) => {
-        const { id: _id, speed: _speed, isPrivate: _private, restored: _restored, connections: _connections, making: _making, ...saved } = entry;
-        return saved;
+        const {
+          id: _id, speed: _speed, isPrivate: _private, restored: _restored, connections: _connections, making: _making,
+          path: _path, saveDir: _saveDir, etag: _etag, lastModified: _lm, startTime: _st, kept: _kept, parts: _parts,
+          openWhenDone: _open, ...saved
+        } = entry;
+        return { ...saved, path: '', saveDir: '', etag: '', lastModified: '', startTime: 0, openWhenDone: false, kept: false, parts: null };
       });
   }
 
-  // Downloads from a backup (already checked), added to the list as finished ones; one already
-  // listed (same address and file) isn't added twice. Returns how many were added.
+  // Downloads from a backup (already checked), added to the list as metadata-only finished entries
+  // (never trusting local file paths or resume state from an external file); one already listed
+  // (same address and file name) isn't added twice. Returns how many were added.
   importEntries(entries) {
-    const known = new Set([...this.records.values()].map(({ entry }) => `${entry.url}	${entry.path}`));
+    const known = new Set([...this.records.values()].map(({ entry }) => `${entry.url}\t${entry.filename}`));
     let added = 0;
     for (const raw of entries) {
-      if (known.has(`${raw.url}	${raw.path}`)) continue;
-      const state = raw.state === 'completed' || raw.state === 'cancelled' ? raw.state : 'interrupted';
-      const entry = { ...raw, id: this.nextId++, state, speed: 0, isPrivate: false, restored: false, parts: null, kept: false, checksum: raw.checksum ?? null };
+      const clean = sanitizeEntry({ ...raw, path: '', saveDir: '' });
+      if (!clean) continue;
+      const key = `${clean.url}\t${clean.filename}`;
+      if (known.has(key)) continue;
+      const state = clean.state === 'completed' || clean.state === 'cancelled' ? clean.state : 'interrupted';
+      const entry = {
+        ...clean,
+        id: this.nextId++,
+        state,
+        path: '',
+        saveDir: '',
+        urlChain: [clean.url],
+        etag: '',
+        lastModified: '',
+        startTime: 0,
+        received: 0,
+        openWhenDone: false,
+        speed: 0,
+        isPrivate: false,
+        restored: false,
+        parts: null,
+        kept: false,
+        checksum: clean.checksum ?? null,
+      };
       this.records.set(entry.id, { entry, item: null, started: false, wasRunning: false, missingAt: 0 });
-      known.add(`${raw.url}	${raw.path}`);
+      known.add(key);
       added += 1;
     }
     this.trim();
@@ -1040,7 +1074,8 @@ class DownloadManager extends EventEmitter {
 
   // ---------- What the pages are shown ----------
   isMissing(record) {
-    if (record.entry.state !== 'completed' || !record.entry.path) return false;
+    if (record.entry.state !== 'completed') return false;
+    if (!record.entry.path) return true;
     const now = this.now();
     if (now - record.missingAt > MISSING_CHECK_MS) {
       record.missingAt = now;
