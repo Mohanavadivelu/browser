@@ -50,15 +50,22 @@ async function confirmClearData() {
   const range = $('clearRange').value;
   const what = clearChoices();
   $('clearConfirm').disabled = true;
-  const done = await api.privacy.clear(range, what);
-  $('clearDialog').close();
-  const parts = [];
-  if (what.history) parts.push(`${plural(done.history, 'page')} of history`);
-  if (what.cookies) parts.push(done.cookies ? `${plural(done.cookies, 'cookie')} from ${plural(done.cookieSites, 'site')}` : range === 'all' ? 'all site data' : 'no cookies');
-  if (what.cache) parts.push(`${formatBytes(done.cacheBytes) || '0 B'} of cache`);
-  if (what.downloads) parts.push(`${plural(done.downloads, 'download')} from the list`);
-  $('clearDataMessage').textContent = `Cleared from ${CLEAR_RANGE_NAMES[range]}: ${parts.join(', ')}.`;
-  $('clearDataMessage').hidden = false;
+  try {
+    const done = await api.privacy.clear(range, what);
+    $('clearDialog').close();
+    const parts = [];
+    if (what.history) parts.push(`${plural(done.history, 'page')} of history`);
+    if (what.cookies) parts.push(done.cookies ? `${plural(done.cookies, 'cookie')} from ${plural(done.cookieSites, 'site')}` : range === 'all' ? 'all site data' : 'no cookies');
+    if (what.cache) parts.push(`${formatBytes(done.cacheBytes) || '0 B'} of cache`);
+    if (what.downloads) parts.push(`${plural(done.downloads, 'download')} from the list`);
+    $('clearDataMessage').textContent = `Cleared from ${CLEAR_RANGE_NAMES[range]}: ${parts.join(', ')}.`;
+    $('clearDataMessage').hidden = false;
+  } catch {
+    $('clearDataMessage').textContent = 'Could not clear browsing data.';
+    $('clearDataMessage').hidden = false;
+  } finally {
+    updateClearButton();
+  }
 }
 
 function bindClearData() {

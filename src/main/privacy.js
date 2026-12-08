@@ -86,11 +86,18 @@ class CookieClock {
     if (!this.filePath) return;
     clearTimeout(this.timer);
     this.timer = null;
+    const temporary = `${this.filePath}.tmp`;
     try {
       fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-      fs.writeFileSync(this.filePath, JSON.stringify({ version: 1, times: Object.fromEntries(this.times) }));
+      fs.writeFileSync(temporary, JSON.stringify({ version: 1, times: Object.fromEntries(this.times) }));
+      fs.renameSync(temporary, this.filePath);
     } catch (error) {
       console.error(`Could not save cookie times: ${error.message}`);
+      try {
+        fs.rmSync(temporary, { force: true });
+      } catch {
+        // Nothing more to do.
+      }
     }
   }
 }
@@ -123,10 +130,28 @@ async function clearSummary({ range, history, downloads, session, clock, now = D
   };
 }
 
+function historyOriginsSince(history, since) {
+  if (!Array.isArray(history?.entries)) return [];
+  const origins = new Set();
+  for (const entry of history.entries) {
+    if (!(entry?.time >= since)) continue;
+    try {
+      const parsed = new URL(entry.url);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') origins.add(parsed.origin);
+    } catch {
+      // Skip malformed entries.
+    }
+  }
+  return [...origins];
+}
+
 // Clears what `what` asks for ({ history, cookies, cache, downloads }) over `range`.
 async function clearBrowsingData({ range, what, history, downloads, session, clock, now = Date.now() }) {
   const since = sinceFor(range, now);
   const done = { range, history: 0, cookies: 0, cookieSites: 0, cacheBytes: 0, downloads: 0 };
+  // Capture visited origins before removing history entries so time-range site data clearing also
+  // covers sites that used localStorage/IndexedDB without setting cookies.
+  const visitedOrigins = what.cookies && since > 0 ? historyOriginsSince(history, since) : [];
   if (what.history) done.history = history.removeSince(since);
   if (what.downloads) done.downloads = downloads.removeFinishedSince(since);
   if (what.cookies) {
@@ -135,22 +160,32 @@ async function clearBrowsingData({ range, what, history, downloads, session, clo
     done.cookieSites = new Set(cookies.map(siteOf)).size;
     if (since === 0) {
       // Everything the sites keep, cookies included (the cache is its own choice).
-      await session.clearStorageData({ storages: ['cookies', 'filesystem', 'indexdb', 'localstorage', 'shadercache', 'websql', 'serviceworkers', 'cachestorage'] });
+      await session.clearStorageData({ storages: ['cookies', 'filesystem', 'indexdb', 'localstorage', 'shadercache', 'serviceworkers', 'cachestorage'] }).catch((error) => {
+        console.error(`Could not clear storage data: ${error.message}`);
+      });
       for (const cookie of cookies) clock.forget(cookie);
     } else {
       for (const cookie of cookies) {
         await session.cookies.remove(cookieUrl(cookie), cookie.name).catch(() => {});
         clock.forget(cookie);
       }
-      // And what those sites stored, under both schemes.
-      const origins = [...new Set(cookies.map(siteOf))].flatMap((site) => [`https://${site}`, `http://${site}`]);
-      if (origins.length) await session.clearData({ origins, dataTypes: [...SITE_STORAGE] });
+      // And what those sites (and visited origins in the range) stored, under both schemes.
+      const originSet = new Set([...cookies.map(siteOf)].flatMap((site) => [`https://${site}`, `http://${site}`]));
+      for (const origin of visitedOrigins) originSet.add(origin);
+      const origins = [...originSet];
+      if (origins.length) {
+        await session.clearData({ origins, dataTypes: [...SITE_STORAGE] }).catch((error) => {
+          console.error(`Could not clear site data: ${error.message}`);
+        });
+      }
     }
     clock.save();
   }
   if (what.cache) {
     done.cacheBytes = await session.getCacheSize().catch(() => 0);
-    await session.clearCache();
+    await session.clearCache().catch((error) => {
+      console.error(`Could not clear cache: ${error.message}`);
+    });
   }
   return done;
 }

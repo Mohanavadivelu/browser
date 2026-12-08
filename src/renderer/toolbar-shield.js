@@ -180,3 +180,4 @@ $('shieldPanel').addEventListener('keydown', (event) => {
 document.addEventListener('mousedown', (event) => {
   if (shieldOpen && !$('shieldPanel').contains(event.target) && !$('shield').contains(event.target)) closeShield();
 });
+window.addEventListener('blur', closeShield);

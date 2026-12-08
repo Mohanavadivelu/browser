@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { PermissionLog, CertificateLog, cookieMatches, cookieUrl, clearSiteData, bothOrigins } = require('../../src/main/site-info');
+const { PermissionLog, CertificateLog, cookieMatches, cookieUrl, clearSiteData, bothOrigins, storageUsage } = require('../../src/main/site-info');
 const { CookieClock, clearSummary, clearBrowsingData, sinceFor } = require('../../src/main/privacy');
 const { History } = require('../../src/main/storage/history');
 const { DownloadManager } = require('../../src/main/download-manager');
@@ -205,4 +205,62 @@ test('the pages can only ask for a known range and known kinds of data', () => {
   assert.equal(validators.clearRequest('all', { history: 'yes' }), false);
   assert.equal(validators.clearRequest('all', {}), false);
   assert.equal(validators.clearRequest('hour'), false);
+});
+
+test('CertificateLog normalises host case and preserves valid certs against failed subresource checks', () => {
+  const log = new CertificateLog();
+  const ses = {};
+  log.record(ses, { hostname: 'Docs.Example.DEV', certificate: { subjectName: 'good' }, verificationResult: 'net::OK' });
+  log.record(ses, { hostname: 'docs.example.dev', certificate: { subjectName: 'bad' }, verificationResult: 'net::ERR_CERT_AUTHORITY_INVALID' });
+  assert.equal(log.get(ses, 'DOCS.EXAMPLE.DEV').subject, 'good');
+  assert.equal(log.get(ses, 'docs.example.dev').ok, true);
+});
+
+test('clearSiteData respects hostOnly cookies and storageUsage times out safely', async () => {
+  assert.equal(cookieMatches({ domain: 'example.dev', hostOnly: true }, 'sub.example.dev'), false);
+  assert.equal(cookieMatches({ domain: 'example.dev', hostOnly: true }, 'example.dev'), true);
+  assert.equal(cookieMatches({ domain: '.example.dev', hostOnly: false }, 'sub.example.dev'), true);
+
+  const session = fakeSession([
+    cookie('example.dev', 'rootHostOnly', { hostOnly: true }),
+    cookie('.example.dev', 'sharedDomain', { hostOnly: false }),
+    cookie('sub.example.dev', 'subOnly', { hostOnly: true }),
+  ]);
+  const res = await clearSiteData(session, 'https://sub.example.dev/page');
+  assert.equal(res.cookies, 2);
+  assert.deepEqual(session.jar.map((c) => c.name), ['rootHostOnly']);
+
+  const hung = { executeJavaScriptInIsolatedWorld: () => new Promise(() => {}) };
+  assert.equal(await storageUsage(hung, { timeoutMs: 20 }), 0);
+});
+
+test('time-range clear includes visited history origins, isolates clearData errors, and leaves private/interrupted downloads alone', async () => {
+  const now = 1000 * HOUR;
+  const clock = new CookieClock({ now: () => now });
+  const history = new History(path.join(tempDir(), 'h.json'), { now: () => now - 10 * 60 * 1000 });
+  history.add({ url: 'http://localhost:8080/app', title: 'Local' });
+  const session = fakeSession([]);
+  session.clearData = async (opts) => {
+    session.calls.push(['clearData', opts]);
+    throw new Error('simulated clearData error');
+  };
+  const downloads = new DownloadManager();
+  // Private completed download and regular interrupted download must not be removed by clearBrowsingData.
+  const priv = new EventEmitter();
+  Object.assign(priv, { getFilename: () => 'p.zip', getURL: () => 'https://a.example/p.zip', getTotalBytes: () => 1, getReceivedBytes: () => 1, getSavePath: () => 'C:\\dl\\p.zip', isPaused: () => false, pause() {}, resume() {}, cancel() {} });
+  downloads.track(priv, { isPrivate: true });
+  priv.emit('done', {}, 'completed');
+  let cancelled = false;
+  const failed = new EventEmitter();
+  Object.assign(failed, { getFilename: () => 'f.zip', getURL: () => 'https://a.example/f.zip', getTotalBytes: () => 10, getReceivedBytes: () => 5, getSavePath: () => 'C:\\dl\\f.zip', isPaused: () => false, pause() {}, resume() {}, cancel() { cancelled = true; } });
+  downloads.track(failed);
+  failed.emit('done', {}, 'interrupted');
+
+  const done = await clearBrowsingData({ range: 'hour', what: { history: true, cookies: true, cache: true, downloads: true }, history, downloads, session, clock, now });
+  assert.equal(done.downloads, 0);
+  assert.equal(cancelled, false);
+  assert.equal(downloads.list().length, 2);
+  const clearDataCall = session.calls.find(([kind]) => kind === 'clearData');
+  assert.ok(clearDataCall[1].origins.includes('http://localhost:8080'));
+  assert.ok(session.calls.some(([kind]) => kind === 'clearCache'), 'cache still clears after clearData failure');
 });

@@ -30,7 +30,8 @@ const PERMISSION_NAMES = Object.freeze({
 const MAX_PERMISSIONS = 20;
 const MAX_HOSTS = 500;
 const STORAGE_WORLD = 1208; // an isolated world for reading the page's storage use
-const SITE_STORAGE = Object.freeze(['localStorage', 'indexedDB', 'serviceWorkers', 'fileSystems', 'webSQL', 'backgroundFetch']);
+const STORAGE_TIMEOUT_MS = 1000;
+const SITE_STORAGE = Object.freeze(['localStorage', 'indexedDB', 'serviceWorkers', 'fileSystems', 'cache', 'backgroundFetch']);
 
 const permissionName = (permission) => PERMISSION_NAMES[permission] ?? String(permission).slice(0, 60);
 
@@ -70,51 +71,69 @@ class CertificateLog {
 
   record(session, { hostname, certificate, verificationResult }) {
     if (!certificate || typeof hostname !== 'string') return;
+    const key = hostname.toLowerCase();
     let hosts = this.bySession.get(session);
     if (!hosts) {
       hosts = new Map();
       this.bySession.set(session, hosts);
     }
-    hosts.delete(hostname);
-    hosts.set(hostname, {
+    const ok = verificationResult === 'net::OK';
+    const existing = hosts.get(key);
+    // Do not let a failed subresource check overwrite an already-verified certificate for this host.
+    if (existing?.ok && !ok) return;
+    hosts.delete(key);
+    hosts.set(key, {
       subject: String(certificate.subjectName ?? certificate.subject?.commonName ?? '').slice(0, 200),
       issuer: String(certificate.issuerName ?? certificate.issuer?.commonName ?? '').slice(0, 200),
       validUntil: Number(certificate.validExpiry) > 0 ? Number(certificate.validExpiry) * 1000 : 0,
       fingerprint: String(certificate.fingerprint ?? '').slice(0, 200),
-      ok: verificationResult === 'net::OK',
+      ok,
     });
     while (hosts.size > MAX_HOSTS) hosts.delete(hosts.keys().next().value);
   }
 
   get(session, hostname) {
-    return this.bySession.get(session)?.get(hostname) ?? null;
+    if (typeof hostname !== 'string') return null;
+    return this.bySession.get(session)?.get(hostname.toLowerCase()) ?? null;
   }
 }
 
-// Whether a cookie set for `domain` is sent to `host`: the same host, or a site it belongs to
-// (".example.com" goes to docs.example.com too).
-function cookieMatches(domain, host) {
+// Whether a cookie (or domain string) is sent to `host`: host-only cookies match only the exact
+// host, while domain cookies (e.g. ".example.com") also match subdomains.
+function cookieMatches(cookieOrDomain, host) {
+  const isObj = Boolean(cookieOrDomain && typeof cookieOrDomain === 'object');
+  const domain = isObj ? cookieOrDomain.domain : cookieOrDomain;
+  const hostOnly = isObj ? Boolean(cookieOrDomain.hostOnly) : false;
   const bare = String(domain ?? '').replace(/^\./, '').toLowerCase();
   const name = String(host ?? '').toLowerCase();
-  return Boolean(bare) && (name === bare || name.endsWith(`.${bare}`));
+  if (!bare) return false;
+  return hostOnly ? name === bare : (name === bare || name.endsWith(`.${bare}`));
 }
 
 const cookieUrl = (cookie) => `${cookie.secure ? 'https' : 'http'}://${String(cookie.domain).replace(/^\./, '')}${cookie.path || '/'}`;
 
 async function siteCookies(session, host) {
-  return (await session.cookies.get({})).filter((cookie) => cookieMatches(cookie.domain, host));
+  return (await session.cookies.get({})).filter((cookie) => cookieMatches(cookie, host));
 }
 
 // How much the page's origin keeps (local storage, databases, caches it made), as the page itself
 // would see it; read in a world of its own, so the page can't change the answer.
-async function storageUsage(contents) {
+async function storageUsage(contents, { timeoutMs = STORAGE_TIMEOUT_MS } = {}) {
+  let timer = null;
   try {
-    const usage = await contents.executeJavaScriptInIsolatedWorld(STORAGE_WORLD, [{
+    const probe = contents.executeJavaScriptInIsolatedWorld(STORAGE_WORLD, [{
       code: 'navigator.storage && navigator.storage.estimate ? navigator.storage.estimate().then((e) => e.usage || 0) : 0',
     }]);
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(0), timeoutMs);
+      timer.unref?.();
+    });
+    const usage = await Promise.race([probe, timeout]);
     return Number.isFinite(usage) && usage >= 0 ? Math.min(usage, 1e13) : 0;
   } catch {
     return 0;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

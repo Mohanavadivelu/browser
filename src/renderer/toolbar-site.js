@@ -96,7 +96,7 @@ function drawSite(info) {
   if (info.secure) {
     const details = element('details', 'site-cert');
     details.append(element('summary', undefined, 'Certificate'));
-    if (info.certificate) {
+    if (info.certificate && info.certificate.ok !== false) {
       const list = element('dl');
       const add = (term, value) => list.append(element('dt', undefined, term), element('dd', undefined, value));
       add('Issued to', info.certificate.subject || info.site);
@@ -104,6 +104,8 @@ function drawSite(info) {
       if (info.certificate.validUntil) add('Valid until', new Date(info.certificate.validUntil).toLocaleDateString());
       if (info.certificate.fingerprint) add('Fingerprint', info.certificate.fingerprint);
       details.append(list);
+    } else if (info.certificate) {
+      details.append(element('p', 'site-note', 'The certificate could not be verified.'));
     } else {
       details.append(element('p', 'site-note', 'Its details show once the page has loaded over this connection.'));
     }
@@ -177,8 +179,7 @@ function drawSite(info) {
       act.addEventListener('click', async () => {
         act.disabled = true;
         await api.site.darkToggle();
-        // The page's look changes a moment later.
-        setTimeout(() => { if (siteOpen) refreshSite(); }, 300);
+        if (siteOpen) refreshSite();
       });
       panel.append(siteRow('', element('div', 'site-grow', info.dark.keptLight ? 'Dark pages: kept light here' : 'Dark pages: darkened'), act));
     }
@@ -250,3 +251,4 @@ $('sitePanel').addEventListener('keydown', (event) => {
 document.addEventListener('mousedown', (event) => {
   if (siteOpen && !$('sitePanel').contains(event.target) && !$('security').contains(event.target)) closeSite();
 });
+window.addEventListener('blur', closeSite);
