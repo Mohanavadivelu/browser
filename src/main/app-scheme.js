@@ -57,7 +57,17 @@ function resolveAppFile(dir, url, allowed) {
   return path.join(dir, name);
 }
 
-async function serveAppFile(dir, url, allowed) {
+function isCrossSiteWebRequest(request) {
+  const headers = request?.headers;
+  if (!headers || typeof headers.get !== 'function') return false;
+  const fetchSite = (headers.get('sec-fetch-site') || '').toLowerCase();
+  if (fetchSite === 'cross-site') return true;
+  const referer = headers.get('referer') || '';
+  return /^https?:/i.test(referer);
+}
+
+async function serveAppFile(dir, url, allowed, request = null) {
+  if (allowed && isCrossSiteWebRequest(request)) return new Response('Forbidden', { status: 403 });
   const file = resolveAppFile(dir, url, allowed);
   if (!file) return new Response('Not found', { status: 404 });
   try {
@@ -66,6 +76,9 @@ async function serveAppFile(dir, url, allowed) {
       headers: {
         'content-type': CONTENT_TYPES[path.extname(file).toLowerCase()],
         'x-content-type-options': 'nosniff',
+        'x-frame-options': 'DENY',
+        'content-security-policy': "frame-ancestors 'none'",
+        'cross-origin-resource-policy': 'same-origin',
         'cache-control': 'no-store',
       },
     });
@@ -78,7 +91,7 @@ async function serveAppFile(dir, url, allowed) {
 function serveAppPages(session, dir, allowed) {
   // A second start in the same process (tests do this) replaces the handler.
   if (session.protocol.isProtocolHandled(APP_SCHEME)) session.protocol.unhandle(APP_SCHEME);
-  session.protocol.handle(APP_SCHEME, (request) => serveAppFile(dir, request.url, allowed));
+  session.protocol.handle(APP_SCHEME, (request) => serveAppFile(dir, request.url, allowed, request));
 }
 
 // Privileges for registerSchemesAsPrivileged: a standard, secure origin like a website's, so

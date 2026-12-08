@@ -56,7 +56,24 @@ test('served files carry their type and cannot be sniffed; missing files are 404
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-type'), /^text\/html/);
   assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(page.headers.get('x-frame-options'), 'DENY');
+  assert.equal(page.headers.get('content-security-policy'), "frame-ancestors 'none'");
+  assert.equal(page.headers.get('cross-origin-resource-policy'), 'same-origin');
   assert.match(await page.text(), /Content-Security-Policy/);
+
+  // Cross-site requests from web pages cannot embed or fetch app:// files.
+  const crossSite = await serveAppFile(RENDERER, 'app://browser/warning.html', WEB_FILES, {
+    headers: new Headers({ 'sec-fetch-site': 'cross-site' }),
+  });
+  assert.equal(crossSite.status, 403);
+  const webReferer = await serveAppFile(RENDERER, 'app://browser/pages.css', WEB_FILES, {
+    headers: new Headers({ referer: 'https://attacker.example/' }),
+  });
+  assert.equal(webReferer.status, 403);
+  const sameOrigin = await serveAppFile(RENDERER, 'app://browser/pages.css', WEB_FILES, {
+    headers: new Headers({ 'sec-fetch-site': 'same-origin', referer: 'app://browser/newtab.html' }),
+  });
+  assert.equal(sameOrigin.status, 200);
 
   const script = await serveAppFile(RENDERER, 'app://browser/app.js');
   assert.match(script.headers.get('content-type'), /^text\/javascript/);

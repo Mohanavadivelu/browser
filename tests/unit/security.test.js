@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { resolveInput, isAllowedUrl } = require('../../src/main/security/navigation');
+const { resolveInput, isAllowedUrl, attachNavigationGuards } = require('../../src/main/security/navigation');
 const { isPermissionAllowed } = require('../../src/main/security/permissions');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
@@ -34,6 +34,43 @@ test('address bar input becomes a URL, a search, or is blocked', () => {
   }
   assert.equal(resolveInput('   ').ok, false);
   assert.equal(resolveInput('a'.repeat(5000)).reason, 'too-long');
+});
+
+test('navigation guards block disallowed subframe schemes, rate-limit popups, and respect background-tab disposition', () => {
+  const contents = new EventEmitter();
+  let windowOpen = null;
+  contents.setWindowOpenHandler = (fn) => { windowOpen = fn; };
+  const opened = [];
+  const blocked = [];
+  let clock = 1000;
+  attachNavigationGuards(contents, {
+    openInNewTab: (url, opts) => opened.push({ url, ...opts }),
+    onBlocked: (url) => blocked.push(url),
+    now: () => clock,
+  });
+
+  // Subframe navigation blocks app://, file://, data:, javascript:, allows https: and about:blank/srcdoc.
+  for (const url of ['app://browser/warning.html', 'file:///C:/x', 'data:text/html,hi', 'javascript:alert(1)']) {
+    let prevented = false;
+    contents.emit('will-frame-navigate', { isMainFrame: false, url, preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, true, `subframe ${url} must be blocked`);
+  }
+  for (const url of ['https://example.com/frame', 'about:blank', 'about:srcdoc']) {
+    let prevented = false;
+    contents.emit('will-frame-navigate', { isMainFrame: false, url, preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, false, `subframe ${url} should be allowed`);
+  }
+
+  // window.open respects background-tab disposition and rate-limits bursts.
+  windowOpen({ url: 'https://a.example/', disposition: 'background-tab' });
+  assert.deepEqual(opened[0], { url: 'https://a.example/', activate: false });
+  for (let i = 0; i < 6; i += 1) windowOpen({ url: `https://p${i}.example/`, disposition: 'foreground-tab' });
+  assert.equal(opened.length, 5, 'burst capped at 5 popups per window');
+  assert.ok(blocked.includes('https://p4.example/'));
+  clock += 2500;
+  windowOpen({ url: 'https://after.example/', disposition: 'foreground-tab' });
+  assert.equal(opened.length, 6);
+  assert.deepEqual(opened.at(-1), { url: 'https://after.example/', activate: true });
 });
 
 test('web content only receives the fullscreen and clipboard-write permissions', () => {

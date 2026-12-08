@@ -221,7 +221,7 @@ class TabManager extends EventEmitter {
     const changed = () => this.emit('change');
 
     attachNavigationGuards(contents, {
-      openInNewTab: (url) => this.create({ url, isPrivate: tab.isPrivate }),
+      openInNewTab: (url, options = {}) => this.create({ url, isPrivate: tab.isPrivate, activate: options.activate ?? true }),
       onBlocked: this.onBlocked,
     });
     contents.on('render-process-gone', (_event, details) => {

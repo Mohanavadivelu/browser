@@ -62,8 +62,16 @@ function resolveInput(raw, engine = DEFAULT_ENGINE) {
   return search(text, engine);
 }
 
+const SUBFRAME_ALLOWED = new Set(['about:blank', 'about:srcdoc']);
+const POPUP_WINDOW_MS = 2000;
+const MAX_POPUPS_PER_WINDOW = 5;
+
+function isAllowedSubframeUrl(url) {
+  return isAllowedUrl(url) || SUBFRAME_ALLOWED.has(url);
+}
+
 // Applies to tab content only: page-initiated navigation must stay on http(s).
-function attachNavigationGuards(contents, { openInNewTab, onBlocked }) {
+function attachNavigationGuards(contents, { openInNewTab, onBlocked, now = Date.now }) {
   const guard = (event, url) => {
     if (!isAllowedUrl(url)) {
       event.preventDefault();
@@ -72,14 +80,32 @@ function attachNavigationGuards(contents, { openInNewTab, onBlocked }) {
   };
   contents.on('will-navigate', guard);
   contents.on('will-redirect', guard);
-  contents.setWindowOpenHandler(({ url }) => {
-    if (isAllowedUrl(url)) openInNewTab(url);
-    else onBlocked?.(url);
+  contents.on('will-frame-navigate', (details) => {
+    if (details.isMainFrame) return;
+    if (!isAllowedSubframeUrl(details.url)) {
+      details.preventDefault();
+      onBlocked?.(details.url);
+    }
+  });
+  let recentPopups = [];
+  contents.setWindowOpenHandler(({ url, disposition }) => {
+    if (!isAllowedUrl(url)) {
+      onBlocked?.(url);
+      return { action: 'deny' };
+    }
+    const at = now();
+    recentPopups = recentPopups.filter((time) => at - time < POPUP_WINDOW_MS);
+    if (recentPopups.length >= MAX_POPUPS_PER_WINDOW) {
+      onBlocked?.(url);
+      return { action: 'deny' };
+    }
+    recentPopups.push(at);
+    openInNewTab(url, { activate: disposition !== 'background-tab' });
     return { action: 'deny' };
   });
 }
 
 module.exports = {
   SEARCH_ENGINES, DEFAULT_ENGINE, INTERNAL_PAGES, engineFor, internalUrl,
-  isAllowedUrl, resolveInput, attachNavigationGuards,
+  isAllowedUrl, isAllowedSubframeUrl, resolveInput, attachNavigationGuards,
 };
