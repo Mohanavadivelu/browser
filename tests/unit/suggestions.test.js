@@ -95,3 +95,24 @@ test('bookmarks count towards completion as well as visits', () => {
   assert.equal(completed('dog', { bookmarks }), 'dogfood.example/', 'a bookmark outweighs one visit');
   assert.equal(completed('dog', { bookmarks, history: [...DOCS, ...Array.from({ length: 5 }, () => visit('https://dogs.example/', 'Dogs'))] }), 'dogs.example/');
 });
+
+test('explicitly typed https:// never downgrades to http:// in inline completion', () => {
+  const httpOnly = [
+    visit('http://www.dogs.example/', 'Dogs'),
+    visit('http://www.dogs.example/login', 'Login'),
+  ];
+  const site = suggest({ text: 'https://dog', history: httpOnly, now: NOW, complete: true })[0];
+  assert.equal(site.completion, 'https://dogs.example/');
+  assert.equal(site.url, 'https://www.dogs.example/');
+
+  const page = suggest({ text: 'https://dogs.example/lo', history: httpOnly, now: NOW, complete: true })[0];
+  assert.equal(page.completion, 'https://dogs.example/login');
+  assert.equal(page.url, 'https://www.dogs.example/login');
+
+  // When both http and https exist for a path, https is preferred without an explicit scheme.
+  const mixed = [
+    visit('http://docs.example.dev/guide/install', 'Install'),
+    visit('https://docs.example.dev/guide/install', 'Install'),
+  ];
+  assert.equal(suggest({ text: 'docs.example.dev/g', history: mixed, now: NOW, complete: true })[0].url, 'https://docs.example.dev/guide/install');
+});

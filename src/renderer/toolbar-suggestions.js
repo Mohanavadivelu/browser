@@ -125,6 +125,7 @@ function openSuggestion(index) {
 }
 
 $('address').addEventListener('input', (event) => {
+  if (event.isComposing) return;
   const previous = inline;
   dropInline();
   // Only typing a letter at the end completes; deleting, pasting or editing in the middle
@@ -138,13 +139,20 @@ $('address').addEventListener('input', (event) => {
   querySuggestions(complete);
 });
 
+$('address').addEventListener('compositionend', () => {
+  querySuggestions(caretAtEnd());
+});
+
 $('address').addEventListener('keydown', (event) => {
+  if (event.isComposing) return;
   const accept = (event.key === 'Tab' && !event.shiftKey) || event.key === 'ArrowRight' || event.key === 'End';
   if (accept && inlineShown()) {
     event.preventDefault();
     const input = $('address');
     input.setSelectionRange(input.value.length, input.value.length);
     dropInline(); // the list stays: its first row is the completed site, which Enter opens
+    selected = 0;
+    renderSuggestions();
     return;
   }
   if (event.key === 'Escape' && inlineShown()) {

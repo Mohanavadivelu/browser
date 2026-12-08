@@ -56,7 +56,9 @@ const BOOKMARK_WEIGHT = 3;
 
 function inlineCompletion(typed, pages) {
   if (!typed || /\s/.test(typed)) return null;
+  if (typed.length !== typed.toLowerCase().length) return null;
   const lead = /^(?:https?:\/\/)?(?:www\.)?/i.exec(typed)[0];
+  const typedProtocol = /^https?:/i.exec(lead)?.[0].toLowerCase() ?? '';
   const rest = typed.slice(lead.length).toLowerCase();
   if (!rest) return null;
   const sites = new Map();
@@ -73,22 +75,32 @@ function inlineCompletion(typed, pages) {
     const host = parsed.host.toLowerCase().replace(/^www\./, '');
     const site = `${host}/`;
     const address = `${host}${parsed.pathname}${parsed.search}`;
+    const addressKey = address.toLowerCase();
     let found = null;
-    if (site === rest || address.toLowerCase() === rest) exact += weight;
+    if (site === rest || addressKey === rest) exact += weight;
     if (site.length > rest.length && site.startsWith(rest)) {
       found = sites.get(site) ?? { text: site, url: `${parsed.protocol}//${parsed.host}/`, score: 0 };
       if (parsed.protocol === 'https:') found.url = `https://${parsed.host}/`;
       sites.set(site, found);
-    } else if (address.length > rest.length && address.toLowerCase().startsWith(rest)) {
-      found = addresses.get(address) ?? { text: address, url, score: 0 };
-      addresses.set(address, found);
+    } else if (address.length > rest.length && addressKey.startsWith(rest)) {
+      found = addresses.get(addressKey) ?? { text: address, url, score: 0 };
+      if (parsed.protocol === 'https:' && found.url.startsWith('http://')) {
+        found.url = `https://${parsed.host}${parsed.pathname}${parsed.search}`;
+      }
+      addresses.set(addressKey, found);
     }
     if (found) found.score += weight;
   }
   const best = [...(sites.size ? sites : addresses).values()]
     .sort((a, b) => b.score - a.score || a.text.length - b.text.length || a.text.localeCompare(b.text))[0];
   if (!best || exact >= best.score) return null;
-  return { text: typed + best.text.slice(rest.length), url: best.url };
+  let targetUrl = best.url;
+  if (typedProtocol && !targetUrl.toLowerCase().startsWith(`${typedProtocol}//`)) {
+    const adjusted = new URL(targetUrl);
+    adjusted.protocol = typedProtocol;
+    targetUrl = adjusted.href;
+  }
+  return { text: typed + best.text.slice(rest.length), url: targetUrl };
 }
 
 // What to offer under the address bar: first what the typed text itself does (open the
@@ -125,7 +137,9 @@ function suggest({ text, history = [], bookmarks = [], engine, now = Date.now(),
   const scored = new Map();
   for (const bookmark of bookmarks) {
     const score = matchScore(bookmark, lowered, words);
-    if (score) scored.set(bookmark.url, { kind: 'bookmark', url: bookmark.url, title: bookmark.title, score: score + 50 });
+    if (score && score + 50 > (scored.get(bookmark.url)?.score ?? 0)) {
+      scored.set(bookmark.url, { kind: 'bookmark', url: bookmark.url, title: bookmark.title, score: score + 50 });
+    }
   }
   for (const page of visits) {
     const score = matchScore(page, lowered, words);
