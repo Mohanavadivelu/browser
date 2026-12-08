@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { validators } = require('./security/ipc-validate');
+const { isLive } = require('./live');
 const { isAllowedUrl, SEARCH_ENGINES } = require('./security/navigation');
 const { pickEditable } = require('./storage/settings');
 const { publicQualities } = require('./recording/quality');
@@ -627,12 +628,20 @@ function registerIpcHandlers(ipc, ctx) {
 
   // Recording control
   const captureOptions = () => ({ quality: settings.data.recordingQuality, microphone: settings.data.recordingMicrophone });
+  const sessionCaptureOptions = () => ({
+    quality: recorder.session?.quality ?? settings.data.recordingQuality,
+    microphone: Boolean(recorder.session?.microphone),
+  });
   ipc.handle('recording:request-start', TOOLBAR, none, async () => {
-    const result = await recorder.requestStart();
-    return result.ok ? { ...result, ...captureOptions() } : result;
+    const opts = captureOptions();
+    const result = await recorder.requestStart(opts);
+    return result.ok ? { ...result, ...opts } : result;
   });
   ipc.handle('recording:chunk', TOOLBAR, chunk, (_e, data) => recorder.write(data));
-  ipc.handle('recording:request-stop', INDICATOR, none, () => ui.webContents.send('recording:command', 'stop'));
+  ipc.handle('recording:request-stop', INDICATOR, none, () => {
+    if (isLive(ui.webContents)) ui.webContents.send('recording:command', 'stop');
+    else recorder.finish();
+  });
   ipc.handle('recording:request-pause', INDICATOR, none, () => actions.togglePause());
   ipc.handle('recording:capture-started', TOOLBAR, none, () => recorder.captureStarted());
   ipc.handle('recording:microphone-failed', TOOLBAR, none, () => {
@@ -642,7 +651,7 @@ function registerIpcHandlers(ipc, ctx) {
   ipc.handle('recording:set-paused', TOOLBAR, bool, (_e, paused) => recorder.setPaused(paused));
   ipc.handle('recording:rollover', TOOLBAR, none, async () => {
     const result = await recorder.rollover();
-    return result.ok ? { ...result, ...captureOptions() } : result;
+    return result.ok ? { ...result, ...sessionCaptureOptions() } : result;
   });
   ipc.handle('recording:reauthorize', TOOLBAR, none, () => ({ ok: recorder.authorizeCapture() }));
   ipc.handle('recording:finish', TOOLBAR, none, () => recorder.finish());

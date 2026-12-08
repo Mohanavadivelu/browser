@@ -169,3 +169,40 @@ test('markers are timed from when the capture really started, without paused tim
   assert.deepEqual(recorder.addMarker(), { number: 2, timeMs: 1500, part: 1 });
   await recorder.finish();
 });
+
+test('microphone consent is snapshotted at start and reauthorization is bounded', async () => {
+  const { createRecordingController } = require('../../src/main/recording/recording-controller');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-rec-ctrl-'));
+  const settings = { data: { recordingMicrophone: false, recordingStopAfter: 0, recordingFollowTab: true } };
+  const ui = { webContents: { id: 42, isDestroyed: () => false, send: () => {} } };
+  const controller = createRecordingController({
+    settings,
+    host: { setRecording: () => {} },
+    ui,
+    getTabs: () => ({ activeId: 1, active: { view: { webContents: { isDestroyed: () => false, isLoading: () => false, mainFrame: { id: 1 } } } } }),
+    getFolder: () => folder,
+    recordingsIndex: { set: () => {}, setMarkers: () => {} },
+    notify: () => {},
+    pushState: () => {},
+    broadcastToLibrary: () => {},
+    requestConsent: async () => ({ granted: true }),
+  });
+  try {
+    await controller.recorder.requestStart({ microphone: false, quality: 'medium' });
+    // Turning on microphone in Settings mid-recording must not grant mic permission without new consent.
+    settings.data.recordingMicrophone = true;
+    assert.equal(controller.allowMicrophone(ui.webContents), false);
+
+    // Reauthorization is bounded to 2 retries and zeroed once capture starts.
+    assert.equal(controller.recorder.authorizeCapture(), true);
+    assert.equal(controller.recorder.authorizeCapture(), true);
+    assert.equal(controller.recorder.authorizeCapture(), false);
+    controller.recorder.captureStarted();
+    assert.equal(controller.recorder.authorizeCapture(), false);
+
+    await controller.recorder.finish();
+  } finally {
+    controller.dispose();
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});

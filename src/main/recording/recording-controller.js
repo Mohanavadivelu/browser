@@ -15,11 +15,15 @@ function waitUntilLoaded(contents, limitMs = 4000) {
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(timer);
-      contents.removeListener('did-stop-loading', done);
+      if (!contents.isDestroyed()) {
+        contents.removeListener('did-stop-loading', done);
+        contents.removeListener('destroyed', done);
+      }
       resolve();
     };
     const timer = setTimeout(done, limitMs);
     contents.once('did-stop-loading', done);
+    contents.once('destroyed', done);
   });
 }
 
@@ -44,6 +48,11 @@ function createRecordingController(ctx) {
     notify,
     onFailure: () => { stopCapture(); },
     onSegment: (filePath, durationMs, final, { failed = false, markers = [] } = {}) => {
+      const limitNotice = final ? autoStopped : 0;
+      if (final) {
+        autoStopped = 0;
+        recordingTabId = null;
+      }
       if (recorder.removeIfEmpty(filePath)) {
         if (final && !failed) notify('The recording was empty and was not saved. Keep the page visible while recording.', 'error');
         return;
@@ -52,9 +61,8 @@ function createRecordingController(ctx) {
       recordingsIndex.setMarkers(path.basename(filePath), markers);
       // After a write error the error notice stays up instead of a "saved" message.
       if (final && !failed) {
-        notify(autoStopped ? `Recording stopped after ${autoStopped} min, as set in Settings, and saved: ${filePath}` : `Recording saved: ${filePath}`);
+        notify(limitNotice ? `Recording stopped after ${limitNotice} min, as set in Settings, and saved: ${filePath}` : `Recording saved: ${filePath}`);
       }
-      if (final) autoStopped = 0;
       broadcastToLibrary('recordings:changed');
     },
   });
@@ -64,44 +72,58 @@ function createRecordingController(ctx) {
   // Asks the toolbar to stop its capture, so the chunks it still holds are written, and makes
   // sure the recording ends even if the toolbar does not answer in time.
   const stopCapture = async () => {
-    if (!recorder.active) return;
-    if (isLive(ui.webContents)) ui.webContents.send('recording:command', 'stop');
+    if (!recorder.active && !recorder.finishing) return;
+    if (recorder.active && isLive(ui.webContents)) ui.webContents.send('recording:command', 'stop');
     if (!(await recorder.whenIdle(CAPTURE_STOP_TIMEOUT_MS))) await recorder.finish();
   };
 
   // Stops a recording once it reaches the length chosen in Settings (paused time does not count).
-  setInterval(() => {
+  const autoStopTimer = setInterval(() => {
     const limit = limitMs();
     if (!limit || !recorder.active || autoStopped || recorder.clock.elapsed() < limit) return;
     autoStopped = settings.data.recordingStopAfter;
     stopCapture().catch((error) => console.error(`Could not stop the recording: ${error.message}`));
-  }, AUTO_STOP_CHECK_MS).unref?.();
+  }, AUTO_STOP_CHECK_MS);
+  autoStopTimer.unref?.();
 
   // The display-media handler of the browser's own session: only the toolbar, only right after
   // the consent, and only the active tab's page and its sound (never other windows, apps or the
   // microphone).
   const handleDisplayMedia = async (requester, callback) => {
-    const tabs = getTabs();
-    const allowed = requester?.id === ui.webContents.id && recorder.consumeAuthorization();
-    // A tab that is still loading swaps its frame when the page commits, so wait for it to settle.
-    if (allowed) await waitUntilLoaded(tabs.active?.view.webContents);
-    const page = allowed ? tabs.active?.view.webContents.mainFrame : null;
-    if (page) recordingTabId = tabs.activeId;
-    callback(page ? { video: page, audio: page } : null);
+    let grant = null;
+    try {
+      const tabs = getTabs();
+      const allowed = isLive(ui.webContents) && requester?.id === ui.webContents.id && recorder.consumeAuthorization();
+      // A tab that is still loading swaps its frame when the page commits, so wait for it to settle.
+      if (allowed) await waitUntilLoaded(tabs.active?.view?.webContents);
+      const activeContents = tabs.active?.view?.webContents;
+      const page = allowed && recorder.active && isLive(activeContents) ? activeContents.mainFrame : null;
+      if (page) {
+        recordingTabId = tabs.activeId;
+        grant = { video: page, audio: page };
+      }
+    } catch {
+      grant = null;
+    } finally {
+      callback(grant);
+    }
   };
 
-  // The microphone only for the toolbar, only while a recording runs with narration turned on.
-  const allowMicrophone = (contents) => contents?.id === ui.webContents.id && settings.data.recordingMicrophone && recorder.active;
+  // The microphone only for the toolbar, only while a recording runs whose consent included it.
+  const allowMicrophone = (contents) => isLive(ui.webContents) && contents?.id === ui.webContents.id &&
+    Boolean(recorder.session?.microphone) && recorder.active;
 
   // A recording that follows the user moves to the tab they switch to.
   const onTabActivated = (id) => {
-    if (recorder.active && settings.data.recordingFollowTab && id !== recordingTabId) {
+    if (recorder.active && settings.data.recordingFollowTab && id !== recordingTabId && isLive(ui.webContents)) {
       ui.webContents.send('recording:command', 'retarget');
     }
   };
 
   const actions = {
-    toggleRecording: () => ui.webContents.send('recording:command', recorder.active ? 'stop' : 'start'),
+    toggleRecording: () => {
+      if (isLive(ui.webContents)) ui.webContents.send('recording:command', recorder.active ? 'stop' : 'start');
+    },
     // A marker at the current moment of the recording (Ctrl+Shift+M, or Mark on the REC controls).
     addMarker: () => {
       const marker = recorder.addMarker();
@@ -112,7 +134,7 @@ function createRecordingController(ctx) {
       return marker;
     },
     togglePause: () => {
-      if (recorder.active) ui.webContents.send('recording:command', 'toggle-pause');
+      if (recorder.active && isLive(ui.webContents)) ui.webContents.send('recording:command', 'toggle-pause');
     },
   };
 
@@ -123,6 +145,8 @@ function createRecordingController(ctx) {
     allowMicrophone,
     onTabActivated,
     actions,
+    isRecordingTab: (id) => recorder.active && id === recordingTabId,
+    dispose: () => clearInterval(autoStopTimer),
     // For the toolbar and the REC indicator.
     state: () => ({ ...recorder.info, limitMs: limitMs() }),
   };

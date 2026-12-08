@@ -93,14 +93,16 @@ class Recorder {
     };
   }
 
-  async requestStart() {
+  async requestStart(options = {}) {
     if (this.active) return { ok: false, reason: 'already-recording' };
     // A second request while the consent dialog is open would open a second file.
     if (this.starting) return { ok: false, reason: 'starting' };
+    const microphone = Boolean(options.microphone);
+    const quality = options.quality;
     this.starting = true;
     let consent;
     try {
-      consent = await this.requestConsent();
+      consent = await this.requestConsent({ microphone });
     } finally {
       this.starting = false;
     }
@@ -117,7 +119,8 @@ class Recorder {
       this.notify(`Could not create the recording file: ${error.message}`, 'error');
       return { ok: false, reason: 'file-error' };
     }
-    this.session = { date, part: 1 };
+    this.session = { date, part: 1, microphone, quality };
+    this.reauthorizeBudget = 2;
     this.clock.start();
     this.segmentStartMs = 0;
     this.authorizedUntil = this.now() + AUTHORIZATION_WINDOW_MS;
@@ -168,9 +171,9 @@ class Recorder {
     });
   }
 
-  // Resolves true once no recording is active, or false if `timeoutMs` passes first.
+  // Resolves true once no recording is active or finishing, or false if `timeoutMs` passes first.
   whenIdle(timeoutMs) {
-    if (!this.active) return Promise.resolve(true);
+    if (!this.active && !this.finishing) return Promise.resolve(true);
     return new Promise((resolve) => {
       const done = (idle) => {
         clearTimeout(timer);
@@ -193,9 +196,10 @@ class Recorder {
     return allowed;
   }
 
-  // Lets a capture be retried while a recording the user already agreed to is running.
+  // Lets a capture be retried a bounded number of times while a recording is starting.
   authorizeCapture() {
-    if (!this.active) return false;
+    if (!this.active || !(this.reauthorizeBudget > 0)) return false;
+    this.reauthorizeBudget -= 1;
     this.authorizedUntil = this.now() + AUTHORIZATION_WINDOW_MS;
     return true;
   }
@@ -214,6 +218,7 @@ class Recorder {
   // dialog or a tab switch): marker times are measured from here.
   captureStarted() {
     if (!this.active) return false;
+    this.reauthorizeBudget = 0;
     this.segmentStartMs = this.clock.elapsed();
     return true;
   }
@@ -253,6 +258,7 @@ class Recorder {
     }
     this.file = next;
     this.session.part += 1;
+    this.reauthorizeBudget = 2;
     this.segmentStartMs = this.clock.elapsed();
     this.authorizedUntil = this.now() + AUTHORIZATION_WINDOW_MS;
     const indexed = await this.closePart(previous);
@@ -269,11 +275,17 @@ class Recorder {
     this.file = null;
     this.session = null;
     this.authorizedUntil = 0;
+    this.reauthorizeBudget = 0;
+    this.finishing = true;
     this.clock.reset();
-    const indexed = await this.closePart(file);
-    this.onSegment(filePath, indexed?.durationMs ?? durationMs, true, { failed, markers: indexed?.markers ?? [] });
-    this.onChange();
-    this.settleIdle();
+    try {
+      const indexed = await this.closePart(file);
+      this.onSegment(filePath, indexed?.durationMs ?? durationMs, true, { failed, markers: indexed?.markers ?? [] });
+    } finally {
+      this.finishing = false;
+      this.onChange();
+      this.settleIdle();
+    }
     return filePath;
   }
 

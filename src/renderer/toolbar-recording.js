@@ -43,6 +43,9 @@ function qualitySettings(key) {
   return state.qualities.find((quality) => quality.key === key) ?? state.qualities[1];
 }
 
+let startingCapture = false;
+let cancelStarting = false;
+
 // Mixes the microphone into the tab's sound. Returns the stream to record and a function that
 // releases what was opened for it. If the microphone cannot be used, the tab's stream as it is.
 async function withMicrophone(tabStream) {
@@ -54,26 +57,36 @@ async function withMicrophone(tabStream) {
     api.recording.microphoneFailed();
     return { stream: tabStream, release: () => {} };
   }
-  const context = new AudioContext();
-  const mix = context.createMediaStreamDestination();
-  // The page and the voice are added together; a limiter keeps the sum from clipping.
-  const limiter = context.createDynamicsCompressor();
-  limiter.threshold.value = -3;
-  limiter.knee.value = 0;
-  limiter.ratio.value = 20;
-  limiter.attack.value = 0.003;
-  limiter.release.value = 0.25;
-  limiter.connect(mix);
-  for (const track of [...tabStream.getAudioTracks(), ...microphone.getAudioTracks()]) {
-    context.createMediaStreamSource(new MediaStream([track])).connect(limiter);
+  let context;
+  try {
+    context = new AudioContext();
+    if (context.state === 'suspended') await context.resume().catch(() => {});
+    const mix = context.createMediaStreamDestination();
+    // The page and the voice are added together; a limiter keeps the sum from clipping.
+    const limiter = context.createDynamicsCompressor();
+    limiter.threshold.value = -3;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.25;
+    limiter.connect(mix);
+    for (const track of [...tabStream.getAudioTracks(), ...microphone.getAudioTracks()]) {
+      context.createMediaStreamSource(new MediaStream([track])).connect(limiter);
+    }
+    return {
+      stream: new MediaStream([...tabStream.getVideoTracks(), ...mix.stream.getAudioTracks()]),
+      release: () => {
+        microphone.getTracks().forEach((track) => track.stop());
+        context.close().catch(() => {});
+      },
+    };
+  } catch (error) {
+    microphone.getTracks().forEach((track) => track.stop());
+    context?.close().catch(() => {});
+    console.error(`Microphone mixer failed: ${error.name}: ${error.message}`);
+    api.recording.microphoneFailed();
+    return { stream: tabStream, release: () => {} };
   }
-  return {
-    stream: new MediaStream([...tabStream.getVideoTracks(), ...mix.stream.getAudioTracks()]),
-    release: () => {
-      microphone.getTracks().forEach((track) => track.stop());
-      context.close().catch(() => {});
-    },
-  };
 }
 
 async function beginCapture(qualityKey, useMicrophone = false) {
@@ -82,74 +95,98 @@ async function beginCapture(qualityKey, useMicrophone = false) {
     video: { frameRate: quality.frameRate },
     audio: true,
   });
-  // Page capture ignores size limits given up front, so the quality limits are applied to the
-  // track, and recording waits until the track has really switched to the smaller size.
-  const track = stream.getVideoTracks()[0];
-  try {
-    await track.applyConstraints({
-      width: { max: quality.width },
-      height: { max: quality.height },
-      frameRate: { max: quality.frameRate },
-    });
-    for (let i = 0; i < 30; i++) {
-      const { width, height } = track.getSettings();
-      if (width <= quality.width && height <= quality.height) break;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    await new Promise((resolve) => setTimeout(resolve, 300));
-  } catch (error) {
-    console.error(`Could not apply the quality limits: ${error.name}: ${error.message}`);
-  }
-  const mimeType = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
-    .find((type) => MediaRecorder.isTypeSupported(type));
-  const recorded = useMicrophone ? await withMicrophone(stream) : { stream, release: () => {} };
-  const recorder = new MediaRecorder(recorded.stream, {
-    mimeType,
-    videoBitsPerSecond: quality.videoBitsPerSecond,
-    audioBitsPerSecond: quality.audioBitsPerSecond,
-    // A keyframe every 2 s gives the seek index a point at least every 2 s.
-    videoKeyFrameIntervalDuration: KEYFRAME_INTERVAL_MS,
-  });
-  const current = { recorder, final: true, pending: Promise.resolve(), stopped: null };
-
-  recorder.ondataavailable = (event) => {
-    if (!event.data.size) return;
-    current.pending = current.pending.then(async () => api.recording.chunk(new Uint8Array(await event.data.arrayBuffer())));
+  let recorded = { stream, release: () => {} };
+  const releaseAll = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    recorded.release();
   };
-  current.stopped = new Promise((resolve) => {
-    recorder.onstop = async () => {
-      stream.getTracks().forEach((track) => track.stop());
-      recorded.release();
-      await current.pending;
-      resolve();
-      if (!current.final) return;
-      if (capture === current) capture = null;
-      await api.recording.finish();
-    };
-  });
-  // The recorded tab was closed: wait briefly in case the recording is moving to another tab.
-  stream.getVideoTracks()[0].addEventListener('ended', () => {
-    setTimeout(() => { if (capture === current && !retargeting) stopRecording(); }, 400);
-  });
+  try {
+    if (cancelStarting) throw new Error('Recording stopped during startup');
+    // Page capture ignores size limits given up front, so the quality limits are applied to the
+    // track, and recording waits until the track has really switched to the smaller size.
+    const track = stream.getVideoTracks()[0];
+    if (!track) throw new Error('No video track in capture stream');
+    try {
+      await track.applyConstraints({
+        width: { max: quality.width },
+        height: { max: quality.height },
+        frameRate: { max: quality.frameRate },
+      });
+      for (let i = 0; i < 30; i++) {
+        if (cancelStarting) throw new Error('Recording stopped during startup');
+        const { width, height } = track.getSettings();
+        if (width <= quality.width && height <= quality.height) break;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      if (!cancelStarting) await new Promise((resolve) => setTimeout(resolve, 300));
+    } catch (error) {
+      if (cancelStarting) throw error;
+      console.error(`Could not apply the quality limits: ${error.name}: ${error.message}`);
+    }
+    if (cancelStarting) throw new Error('Recording stopped during startup');
+    const mimeType = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+      .find((type) => MediaRecorder.isTypeSupported(type));
+    if (useMicrophone) recorded = await withMicrophone(stream);
+    if (cancelStarting) throw new Error('Recording stopped during startup');
+    const recorder = new MediaRecorder(recorded.stream, {
+      mimeType,
+      videoBitsPerSecond: quality.videoBitsPerSecond,
+      audioBitsPerSecond: quality.audioBitsPerSecond,
+      // A keyframe every 2 s gives the seek index a point at least every 2 s.
+      videoKeyFrameIntervalDuration: KEYFRAME_INTERVAL_MS,
+    });
+    const current = { recorder, final: true, pending: Promise.resolve(), stopped: null };
 
-  capture = current;
-  recorder.start(1000);
-  api.recording.captureStarted();
-  if (state.recording.paused) recorder.pause();
-  return current;
+    recorder.ondataavailable = (event) => {
+      if (!event.data.size) return;
+      current.pending = current.pending
+        .then(async () => api.recording.chunk(new Uint8Array(await event.data.arrayBuffer())))
+        .catch((error) => console.error(`Could not send recording chunk: ${error.message}`));
+    };
+    current.stopped = new Promise((resolve) => {
+      recorder.onstop = async () => {
+        try {
+          releaseAll();
+          await current.pending;
+        } finally {
+          resolve();
+          if (current.final) {
+            if (capture === current) capture = null;
+            await api.recording.finish().catch(() => {});
+          }
+        }
+      };
+    });
+    // The recorded tab was closed: wait briefly in case the recording is moving to another tab.
+    track.addEventListener('ended', () => {
+      setTimeout(() => { if (capture === current && !retargeting) stopRecording(); }, 400);
+    });
+
+    capture = current;
+    recorder.start(1000);
+    api.recording.captureStarted();
+    if (state?.recording.paused) recorder.pause();
+    return current;
+  } catch (error) {
+    releaseAll();
+    throw error;
+  }
 }
 
 // A capture can fail if the tab's frame was replaced a moment earlier, so try a few times.
 async function beginCaptureWithRetry(qualityKey, useMicrophone) {
   let lastError;
   for (let attempt = 0; attempt < 3; attempt++) {
+    if (cancelStarting) throw new Error('Recording stopped during startup');
     try {
       return await beginCapture(qualityKey, useMicrophone);
     } catch (error) {
       lastError = error;
+      if (cancelStarting) throw error;
       console.error(`Capture attempt ${attempt + 1} failed: ${error.name}: ${error.message}`);
       if (attempt === 2) break;
       await new Promise((resolve) => setTimeout(resolve, 700));
+      if (cancelStarting) throw error;
       if (!(await api.recording.reauthorize()).ok) break;
     }
   }
@@ -159,12 +196,22 @@ async function beginCaptureWithRetry(qualityKey, useMicrophone) {
 async function startRecording() {
   const grant = await api.recording.requestStart();
   if (!grant.ok) return;
+  startingCapture = true;
+  cancelStarting = false;
   try {
     await beginCaptureWithRetry(grant.quality, grant.microphone);
   } catch (error) {
-    console.error(`Could not start capture: ${error.name}: ${error.message}`);
-    capture = null;
-    await api.recording.abort();
+    if (cancelStarting) {
+      capture = null;
+      await api.recording.finish().catch(() => {});
+    } else {
+      console.error(`Could not start capture: ${error.name}: ${error.message}`);
+      capture = null;
+      await api.recording.abort().catch(() => {});
+    }
+  } finally {
+    startingCapture = false;
+    cancelStarting = false;
   }
 }
 
@@ -216,6 +263,10 @@ async function retarget() {
 }
 
 function stopRecording() {
+  if (startingCapture) {
+    cancelStarting = true;
+    return;
+  }
   if (retargeting) {
     stopAfterRetarget = true;
     return;

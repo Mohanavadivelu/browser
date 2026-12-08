@@ -304,7 +304,7 @@ async function start(options = {}) {
     broadcastToLibrary,
     requestConsent: options.autoConsent
       ? async () => ({ granted: true })
-      : () => askRecordingConsent(win, { microphone: settings.data.recordingMicrophone }),
+      : ({ microphone } = {}) => askRecordingConsent(win, { microphone: microphone ?? settings.data.recordingMicrophone }),
     minuteMs: options.minuteMs,
   });
   const { recorder, stopCapture } = recording;
@@ -800,7 +800,10 @@ async function start(options = {}) {
   // ---------- Closing ----------
   // A running recording is stopped through the toolbar first, so its last second is kept.
   let closing = false;
-  win.on('close', (event) => {
+  let tornDown = false;
+  const runTeardownOnce = () => {
+    if (tornDown) return;
+    tornDown = true;
     saveSession();
     savePinned();
     memorySaver.stop();
@@ -809,14 +812,18 @@ async function start(options = {}) {
     bookmarkIcons.flush();
     downloads.shutdown();
     cookieClock.save();
-    if (!recorder.active) return;
+  };
+  win.on('close', (event) => {
+    runTeardownOnce();
+    if (!recorder.active && !recorder.finishing) return;
     event.preventDefault();
     if (closing) return;
     closing = true;
     stopCapture()
       .catch((error) => console.error(`Could not stop the recording: ${error.message}`))
       .finally(() => {
-        if (recorder.active) win.destroy();
+        if (win.isDestroyed()) return;
+        if (recorder.active || recorder.finishing) win.destroy();
         else win.close();
       });
   });
@@ -834,6 +841,9 @@ async function start(options = {}) {
     // Saves waiting for a moment have nothing left to save.
     clearTimeout(sessionTimer);
     clearTimeout(pinnedTimer);
+    clearTimeout(downloadTimer);
+    recording.dispose();
+    if (!options.skipSingleInstanceLock) app.off('second-instance', onSecondInstance);
     // A closed window leaves the pages of its views running; close them, so a toolbar or tab of a
     // closed window cannot keep calling in (the tests open several windows in one process).
     tabs.shutdown();
