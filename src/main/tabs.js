@@ -238,7 +238,7 @@ class TabManager extends EventEmitter {
     contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
       // The new tab page's × on a tile sets #hide=<address> on itself: the tile stays hidden. Only
       // the new tab page can do that (a web page can't change another page's address).
-      if (isMainFrame && isAppUrl(url) && new URL(url).pathname === `/${this.newTabPage}`) {
+      if (isMainFrame && !tab.isPrivate && isAppUrl(url) && new URL(url).pathname === `/${this.newTabPage}`) {
         this.onNewTabHide(new URL(url).hash);
         return;
       }

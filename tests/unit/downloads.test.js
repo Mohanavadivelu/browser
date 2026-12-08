@@ -300,3 +300,20 @@ test('the right-click menu offers to save plain videos and sounds, never streame
   assert.equal(audio[0].label, 'Save audio as…');
   assert.deepEqual(buildContextMenuTemplate({ mediaType: 'video', srcURL: 'blob:https://stream.example/1' }, actions), []);
 });
+
+test('a private download never adopts a regular profile expectation, and URLs canonicalize', () => {
+  const manager = new DownloadManager();
+  manager.expect('https://EXAMPLE.COM/file.zip#v2', { savePath: 'C:\\dl\\file.zip', kind: 'video' });
+  const privItem = fakeItem('file.zip', { url: 'https://example.com/file.zip', savePath: '' });
+  assert.equal(manager.presetPath(privItem, { isPrivate: true }), '');
+  manager.track(privItem, { isPrivate: true });
+  const privEntry = manager.list()[0];
+  assert.equal(privEntry.isPrivate, true);
+  assert.equal(privEntry.kind, 'file', 'private download did not consume regular expectation');
+
+  const regItem = fakeItem('file.zip', { url: 'https://example.com/file.zip', savePath: '' });
+  assert.equal(manager.presetPath(regItem, { isPrivate: false }), 'C:\\dl\\file.zip');
+  manager.track(regItem, { isPrivate: false });
+  const regEntry = manager.list()[0];
+  assert.equal(regEntry.kind, 'video');
+});

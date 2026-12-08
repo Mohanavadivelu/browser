@@ -60,7 +60,7 @@ class DarkPages {
     } catch {
       return false;
     }
-    return this.enabled() && !this.keptLight(host);
+    return this.enabled() && !this.keptLight(host, contents);
   }
 
   isDarkened(contents) {

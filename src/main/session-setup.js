@@ -56,7 +56,7 @@ function createSessionSetup(ctx) {
     attachDownloadPolicy(ses, {
       onBlocked: (name) => notify(`Blocked download of "${name}": executable files are not allowed.`, 'warning'),
       onStart: (item) => downloads.track(item, { isPrivate, session: ses }),
-      presetPath: (item) => downloads.presetPath(item),
+      presetPath: (item) => downloads.presetPath(item, { isPrivate }),
       autoSaveDir: ctx.downloadDir,
       saveName: ctx.downloadSaveName,
     });

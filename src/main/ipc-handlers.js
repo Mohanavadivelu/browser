@@ -312,10 +312,13 @@ function registerIpcHandlers(ipc, ctx) {
   // the allowed sites in Settings; the settings page can remove sites from that list.
   ipc.handle('blocker:details', TOOLBAR, none, () => {
     const tab = tabs.active;
-    const site = tab?.kind === 'web' ? hostOf(tab.view.webContents.getURL()) : '';
+    if (!tab || tab.kind !== 'web' || !isLive(tab.view?.webContents)) return null;
+    const site = hostOf(tab.view.webContents.getURL());
     if (!site) return null;
     // On an allowed site nothing is blocked, whatever the page asked for before it reloaded.
-    const allowed = settings.data.blockerAllowedSites.includes(site);
+    const allowed = tab.isPrivate && tab.privateBlockerAllowed?.has(site)
+      ? tab.privateBlockerAllowed.get(site)
+      : settings.data.blockerAllowedSites.includes(site);
     return {
       site,
       enabled: settings.data.blockTrackers,
@@ -329,11 +332,23 @@ function registerIpcHandlers(ipc, ctx) {
   ipc.handle('blocker:open-settings', TOOLBAR, none, () => { actions.openLibrary('settings'); });
   ipc.handle('blocker:toggle-site', TOOLBAR, none, () => {
     const tab = tabs.active;
-    const site = tab?.kind === 'web' ? hostOf(tab.view.webContents.getURL()) : '';
+    if (!tab || tab.kind !== 'web' || !isLive(tab.view?.webContents)) return null;
+    const site = hostOf(tab.view.webContents.getURL());
     if (!site) return null;
-    const sites = settings.data.blockerAllowedSites;
-    const allowed = !sites.includes(site);
-    settings.update({ blockerAllowedSites: allowed ? [...sites, site] : sites.filter((known) => known !== site) });
+    let allowed;
+    if (tab.isPrivate) {
+      // Private-tab overrides stay in memory for that tab only, never saved to settings.json.
+      tab.privateBlockerAllowed ??= new Map();
+      const currentlyAllowed = tab.privateBlockerAllowed.has(site)
+        ? tab.privateBlockerAllowed.get(site)
+        : settings.data.blockerAllowedSites.includes(site);
+      allowed = !currentlyAllowed;
+      tab.privateBlockerAllowed.set(site, allowed);
+    } else {
+      const sites = settings.data.blockerAllowedSites;
+      allowed = !sites.includes(site);
+      settings.update({ blockerAllowedSites: allowed ? [...sites, site] : sites.filter((known) => known !== site) });
+    }
     tab.view.webContents.reload();
     pushState();
     return { site, allowed };
@@ -415,7 +430,10 @@ function registerIpcHandlers(ipc, ctx) {
     entries: history.list(query),
   }));
   ipc.handle('history:remove', LIBRARY, entryId, (_e, id) => history.remove(id));
-  ipc.handle('history:clear', LIBRARY, none, () => { history.clear(); });
+  ipc.handle('history:clear', LIBRARY, none, () => {
+    history.clear();
+    if (settings.data.newTabHidden.length) settings.update({ newTabHidden: [] });
+  });
   // One day of the History page (from midnight to midnight, as the page counts days).
   ipc.handle('history:remove-range', LIBRARY, timeRange, (_e, from, to) => history.removeBetween(from, to));
 
@@ -495,12 +513,17 @@ function registerIpcHandlers(ipc, ctx) {
       cookies: (await siteCookies(contents.session, hostname)).length,
       storageBytes: await storageUsage(contents),
       blocked: tab.blocked ?? 0,
-      blocking: blockingActiveFor(url),
-      zoom: Math.round(contents.getZoomFactor() * 100),
+      blocking: blockingActiveFor(url, tab),
+      zoom: isLive(contents) ? Math.round(contents.getZoomFactor() * 100) : 100,
       httpsUrl: secure ? '' : url.replace(/^http:/i, 'https:'),
       isPrivate: tab.isPrivate,
       // Dark pages: only offered while the setting is on.
-      dark: settings.data.darkPages ? { keptLight: settings.data.darkPagesLight.includes(hostname), darkened: darkPages.isDarkened(contents) } : null,
+      dark: settings.data.darkPages ? {
+        keptLight: tab.isPrivate && tab.privateDarkLight?.has(hostname)
+          ? tab.privateDarkLight.get(hostname)
+          : settings.data.darkPagesLight.includes(hostname),
+        darkened: isLive(contents) ? darkPages.isDarkened(contents) : false,
+      } : null,
     };
   });
   // Keeps the active tab's site light (or dark again) under dark pages.
@@ -508,10 +531,21 @@ function registerIpcHandlers(ipc, ctx) {
     const site = activeSite();
     if (!site || !settings.data.darkPages) return null;
     const { hostname } = new URL(site.url);
-    const kept = settings.data.darkPagesLight;
-    const keptLight = !kept.includes(hostname);
-    settings.update({ darkPagesLight: keptLight ? [...kept, hostname] : kept.filter((known) => known !== hostname) });
+    let keptLight;
+    if (site.tab.isPrivate) {
+      site.tab.privateDarkLight ??= new Map();
+      const currentlyLight = site.tab.privateDarkLight.has(hostname)
+        ? site.tab.privateDarkLight.get(hostname)
+        : settings.data.darkPagesLight.includes(hostname);
+      keptLight = !currentlyLight;
+      site.tab.privateDarkLight.set(hostname, keptLight);
+    } else {
+      const kept = settings.data.darkPagesLight;
+      keptLight = !kept.includes(hostname);
+      settings.update({ darkPagesLight: keptLight ? [...kept, hostname] : kept.filter((known) => known !== hostname) });
+    }
     applyPageSettings();
+    if (isLive(site.contents)) await darkPages.apply(site.contents).catch(() => {});
     return { keptLight };
   });
   ipc.handle('site:clear-data', TOOLBAR, none, async () => {
@@ -541,7 +575,10 @@ function registerIpcHandlers(ipc, ctx) {
   ipc.handle('privacy:summary', LIBRARY, clearRange, (_e, range) => clearSummary({ range, ...privacyContext() }));
   ipc.handle('privacy:clear', LIBRARY, clearRequest, async (_e, range, what) => {
     const done = await clearBrowsingData({ range, what, ...privacyContext() });
-    if (what.history) broadcastToLibrary('history:changed');
+    if (what.history) {
+      if (range === 'all' && settings.data.newTabHidden.length) settings.update({ newTabHidden: [] });
+      broadcastToLibrary('history:changed');
+    }
     return done;
   });
 

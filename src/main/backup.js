@@ -14,11 +14,13 @@ const VERSION = 1;
 const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_HISTORY = 5000;
 // Settings that make sense on another computer (not folders, or the saved session).
-const EXTRA_SETTINGS = Object.freeze(['blockerAllowedSites', 'darkPagesLight', 'newTabHidden']);
+// `newTabHidden` holds visited URLs, so it is only included when history is included.
+const EXTRA_SETTINGS = Object.freeze(['blockerAllowedSites', 'darkPagesLight']);
 
 function createBackup({ settings, history, downloads, includeHistory, appVersion, now = Date.now() }) {
   const kept = pickEditable(settings);
   for (const key of EXTRA_SETTINGS) kept[key] = settings[key];
+  if (includeHistory) kept.newTabHidden = settings.newTabHidden;
   return {
     format: FORMAT,
     version: VERSION,
@@ -60,6 +62,7 @@ function parseBackup(text) {
   const clean = sanitizeSettings({ ...(raw.settings ?? {}), bookmarks: raw.bookmarks, pinnedTabs: raw.pinnedTabs });
   const settings = pickEditable(clean);
   for (const key of EXTRA_SETTINGS) settings[key] = clean[key];
+  if (Array.isArray(raw.history)) settings.newTabHidden = clean.newTabHidden;
   // Backup downloads are metadata only: never trust local paths, UNC paths, or resume/auto-open state from a file.
   const downloads = (Array.isArray(raw.downloads) ? raw.downloads : [])
     .map((rawEntry) => (rawEntry && typeof rawEntry === 'object' ? sanitizeEntry({ ...rawEntry, path: '', saveDir: '' }) : null))

@@ -159,7 +159,7 @@ class ContentBlocker {
       let kind = null;
       try {
         const pageUrl = pageUrlOf(details) || details.referrer || '';
-        if (isActive(pageUrl)) kind = this.classify({ url: details.url, resourceType: details.resourceType, pageUrl });
+        if (isActive(pageUrl, details)) kind = this.classify({ url: details.url, resourceType: details.resourceType, pageUrl });
       } catch {
         kind = null;
       }

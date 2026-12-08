@@ -188,6 +188,16 @@ function keepPartial(filePath) {
 // create(details) }, where probe resolves true when the server answers Range requests for the
 // file and create returns a SegmentedDownload (see segmented-download.js).
 // Electron's DownloadItems are handed in with track(), from the session's will-download.
+function expectedKey(url, isPrivate = false) {
+  let normalized = url;
+  try {
+    const parsed = new URL(url);
+    parsed.hash = '';
+    normalized = parsed.href;
+  } catch {}
+  return `${isPrivate ? '1' : '0'}\t${normalized}`;
+}
+
 class DownloadManager extends EventEmitter {
   constructor({ storePath = null, maxActive = () => 3, startDownload = null, createInterrupted = null, speedLimit = () => 0, segmented = null,
     nightWindow = () => null, now = Date.now } = {}) {
@@ -326,16 +336,20 @@ class DownloadManager extends EventEmitter {
 
   // ---------- Downloads starting ----------
   // The next download of `url` is the one asked for here: a saved video, or a retry of an
-  // existing entry (into the same file).
+  // existing entry (into the same file). Keyed by normalized URL and privacy scope so a private
+  // tab never adopts a regular profile's expectation.
   expect(url, details = {}) {
-    if (isAllowedUrl(url)) this.expected.set(url, details);
+    if (!isAllowedUrl(url)) return;
+    const key = expectedKey(url, details.isPrivate);
+    this.expected.set(key, { ...details, isPrivate: Boolean(details.isPrivate) });
   }
 
   // Where a download should be saved without asking: a retry goes back into its own file, and
   // a link added with a folder goes into that folder, under a name not yet taken there.
-  presetPath(item) {
+  presetPath(item, { isPrivate = false } = {}) {
     if (item.getSavePath()) return '';
-    const expected = this.expected.get(firstUrl(item));
+    const key = expectedKey(firstUrl(item), isPrivate);
+    const expected = this.expected.get(key);
     if (expected?.savePath) return expected.savePath;
     if (!expected?.saveDir) return '';
     const taken = new Set([...this.records.values()].map(({ entry }) => entry.path.toLowerCase()).filter(Boolean));
@@ -346,12 +360,14 @@ class DownloadManager extends EventEmitter {
   // `session` is the item's own session, for the connections of a split download.
   track(item, { isPrivate = false, session = null } = {}) {
     const url = firstUrl(item);
-    const expected = this.expected.get(url);
-    if (expected) this.expected.delete(url);
-    const restoringId = this.restoring.get(item.getSavePath());
+    const key = expectedKey(url, isPrivate);
+    const expected = this.expected.get(key);
+    if (expected) this.expected.delete(key);
+    const restoringId = isPrivate ? null : this.restoring.get(item.getSavePath());
     if (restoringId) this.restoring.delete(item.getSavePath());
     const adoptId = restoringId ?? expected?.entryId;
     let record = adoptId ? this.records.get(adoptId) : null;
+    if (record && Boolean(record.entry.isPrivate) !== Boolean(isPrivate)) record = null;
 
     if (record) {
       clearTimeout(record.startTimer);
@@ -689,7 +705,7 @@ class DownloadManager extends EventEmitter {
     clearTimeout(record.startTimer);
     record.startTimer = setTimeout(() => {
       if (record.item || entry.state !== 'progressing') return;
-      this.expected.delete(entry.url);
+      this.expected.delete(expectedKey(entry.url, entry.isPrivate));
       entry.state = 'interrupted';
       entry.finishedAt = this.now();
       this.changed();

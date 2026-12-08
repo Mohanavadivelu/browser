@@ -258,6 +258,7 @@ test('a backup holds bookmarks, settings, pinned tabs and downloads, and history
     const without = createBackup({ settings: settings.data, history, downloads, includeHistory: false, appVersion: '0.15.0', now: 42 });
     assert.equal(without.format, FORMAT);
     assert.equal(without.history, null);
+    assert.equal(without.settings.newTabHidden, undefined, 'hidden visited tiles are not leaked when history is excluded');
     assert.equal(without.settings.searchEngine, 'duckduckgo');
     assert.deepEqual(without.settings.darkPagesLight, ['x.example']);
     assert.equal(without.settings.session, undefined, 'the open tabs are not backed up');

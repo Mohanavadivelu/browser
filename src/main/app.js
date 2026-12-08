@@ -167,8 +167,28 @@ async function start(options = {}) {
     setTimeout(refreshBlockerLists, BLOCKER_FIRST_UPDATE_MS).unref?.();
     setInterval(refreshBlockerLists, BLOCKER_CHECK_MS).unref?.();
   }
-  const blockingActiveFor = (pageUrl) => settings.data.blockTrackers &&
-    !settings.data.blockerAllowedSites.includes(hostOf(pageUrl));
+  const findTabByContents = (contents) => {
+    if (!tabs || !contents) return null;
+    for (const tab of tabs.tabs.values()) if (tab.view?.webContents === contents) return tab;
+    return null;
+  };
+  const findTabByContentsId = (contentsId) => {
+    if (!tabs || !contentsId) return null;
+    for (const tab of tabs.tabs.values()) if (tab.view?.webContents?.id === contentsId) return tab;
+    return null;
+  };
+  const isSiteAllowedForTab = (host, tab) => {
+    if (!host) return false;
+    if (tab?.isPrivate && tab.privateBlockerAllowed?.has(host)) return tab.privateBlockerAllowed.get(host);
+    return settings.data.blockerAllowedSites.includes(host);
+  };
+  const blockingActiveFor = (pageUrl, source = null) => {
+    if (!settings.data.blockTrackers) return false;
+    const tab = source && typeof source === 'object' && 'isPrivate' in source
+      ? source
+      : findTabByContentsId(source?.webContentsId);
+    return !isSiteAllowedForTab(hostOf(pageUrl), tab);
+  };
 
   // ---------- The window ----------
   // `options.dialog` stands in for the Save and Open dialogs in automated tests.
@@ -188,7 +208,11 @@ async function start(options = {}) {
   // Dark pages (Settings), except on the sites kept light.
   const darkPages = new DarkPages({
     enabled: () => settings.data.darkPages,
-    keptLight: (host) => settings.data.darkPagesLight.includes(host),
+    keptLight: (host, contents) => {
+      const tab = findTabByContents(contents);
+      if (tab?.isPrivate && tab.privateDarkLight?.has(host)) return tab.privateDarkLight.get(host);
+      return settings.data.darkPagesLight.includes(host);
+    },
   });
   // Spell checking and dark pages follow the settings at once, in every open tab.
   const applyPageSettings = () => {
