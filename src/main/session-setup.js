@@ -1,13 +1,12 @@
 'use strict';
 
-const { webContents } = require('electron');
 const { applyPermissionPolicy } = require('./security/permissions');
 const { attachDownloadPolicy } = require('./security/downloads');
 const { serveRecordings } = require('./recording/media-server');
 const { WEB_FILES, serveAppPages } = require('./app-scheme');
 
 function cleanUserAgent(userAgent) {
-  return userAgent.replace(/\s?Electron\/\S+/, '').replace(/\s?simple-browser\/\S+/i, '');
+  return String(userAgent ?? '').replace(/\s?Electron\/\S+/gi, '').replace(/\s?simple[\s-]browser\/\S+/gi, '');
 }
 
 // How each session is set up the first time it is used (see SessionManager): the browser's own
@@ -19,6 +18,7 @@ function createSessionSetup(ctx) {
   const { rendererDir, recording, getFolder, blocker, blockingActiveFor, getTabs, downloads, notify, permissionLog, certificates, cookieClock } = ctx;
 
   return (ses, kind) => {
+    const { webContents } = require('electron');
     if (kind === 'ui') {
       // The browser's own views may ask for screen capture (granted only to the toolbar, right
       // after the consent dialog) and, while narrating, the microphone.

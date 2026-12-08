@@ -53,8 +53,12 @@ function showMainMenu(ctx) {
     {
       label: 'Open recordings folder',
       click: () => {
-        require('node:fs').mkdirSync(getRecordingFolder(), { recursive: true });
-        shell.openPath(getRecordingFolder());
+        try {
+          require('node:fs').mkdirSync(getRecordingFolder(), { recursive: true });
+          shell.openPath(getRecordingFolder());
+        } catch (error) {
+          console.error(`Could not open recordings folder: ${error.message}`);
+        }
       },
     },
     { type: 'separator' },

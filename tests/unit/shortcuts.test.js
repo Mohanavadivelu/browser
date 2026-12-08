@@ -169,3 +169,56 @@ test('IPC validators accept well-formed find, settings and text calls only', () 
   assert.equal(validators.optionalText(5), false);
   assert.equal(validators.optionalText('a', 'b'), false);
 });
+
+test('AltGr (Ctrl+Alt), non-recording Ctrl+Shift+P/M, htmlFullscreen Ctrl+L, cleanUserAgent, and context-menu label escaping', () => {
+  const { cleanUserAgent } = require('../../src/main/session-setup');
+  const { buildContextMenuTemplate } = require('../../src/main/context-menu');
+
+  // AltGr on Windows sets both control and alt; shortcuts must not steal it.
+  const altGr = setup();
+  assert.equal(altGr.press({ key: 'l', control: true, alt: true }), false);
+  assert.equal(altGr.press({ key: 't', control: true, alt: true }), false);
+  assert.deepEqual(altGr.calls, []);
+
+  // In htmlFullscreen, Ctrl+L and Ctrl+Shift+A do not focus the hidden toolbar.
+  const fs = setup({ htmlFullscreen: true });
+  assert.equal(fs.press({ key: 'l', control: true }), false);
+  assert.equal(fs.press({ key: 'a', control: true, shift: true }), false);
+
+  // Ctrl+Shift+P and Ctrl+Shift+M only intercept when recording is active.
+  let rec = false;
+  const calls = [];
+  const handler = createShortcutHandler({
+    tabs: { active: null },
+    host: { mode: {} },
+    ui: { webContents: {} },
+    actions: { isRecording: () => rec, togglePause: () => calls.push('pause'), addMarker: () => calls.push('mark') },
+  });
+  const fire = (input) => {
+    let prevented = false;
+    handler({ preventDefault: () => { prevented = true; } }, { type: 'keyDown', control: true, shift: true, alt: false, ...input });
+    return prevented;
+  };
+  assert.equal(fire({ key: 'p' }), false);
+  assert.equal(fire({ key: 'm' }), false);
+  rec = true;
+  assert.equal(fire({ key: 'p' }), true);
+  assert.equal(fire({ key: 'm' }), true);
+  assert.deepEqual(calls, ['pause', 'mark']);
+
+  // cleanUserAgent strips Electron, simple-browser, and "Simple Browser" with space.
+  assert.equal(cleanUserAgent('Mozilla/5.0 Simple Browser/0.19.0 Chrome/130.0 Electron/34.0 Safari/537.36'), 'Mozilla/5.0 Chrome/130.0 Safari/537.36');
+  assert.equal(cleanUserAgent('Mozilla/5.0 simple-browser/0.19.0 Chrome/130.0'), 'Mozilla/5.0 Chrome/130.0');
+
+  // Context menu escapes & and collapses newlines in labels, and caps search text to 500 chars.
+  const searched = [];
+  const items = buildContextMenuTemplate(
+    { selectionText: `A&B\n${'x'.repeat(600)}`, editFlags: {} },
+    { edit: () => {}, searchFor: (t) => searched.push(t) },
+  );
+  const searchItem = items.find((i) => i.label?.startsWith('Search '));
+  assert.ok(searchItem.label.includes('A&&B '));
+  assert.ok(!searchItem.label.includes('\n'));
+  searchItem.click();
+  assert.equal(searched[0].length, 500);
+});

@@ -3,7 +3,10 @@
 const { isAllowedUrl, engineFor } = require('./security/navigation');
 
 const MAX_LABEL_TEXT = 30;
+const MAX_SEARCH_TEXT = 500;
 const MAX_SUGGESTIONS = 5;
+
+const menuLabel = (value) => String(value).replace(/[\r\n\t]+/g, ' ').replace(/&/g, '&&');
 
 function trimSeparators(items) {
   const result = [];
@@ -59,7 +62,7 @@ function buildContextMenuTemplate(params, actions) {
   if (params.isEditable && params.misspelledWord && actions.replaceMisspelling) {
     const suggestions = (params.dictionarySuggestions ?? []).slice(0, MAX_SUGGESTIONS);
     if (suggestions.length) {
-      for (const word of suggestions) items.push({ label: word, click: () => actions.replaceMisspelling(word) });
+      for (const word of suggestions) items.push({ label: menuLabel(word), click: () => actions.replaceMisspelling(word) });
     } else {
       items.push({ label: 'No spelling suggestions', enabled: false });
     }
@@ -75,8 +78,9 @@ function buildContextMenuTemplate(params, actions) {
       { label: 'Select all', enabled: flags.canSelectAll !== false, click: () => actions.edit('selectAll') },
     );
   } else if (params.selectionText?.trim()) {
-    const text = params.selectionText.trim();
-    const short = text.length > MAX_LABEL_TEXT ? `${text.slice(0, MAX_LABEL_TEXT)}…` : text;
+    const text = params.selectionText.trim().slice(0, MAX_SEARCH_TEXT);
+    const collapsed = text.replace(/[\r\n\t]+/g, ' ');
+    const short = collapsed.length > MAX_LABEL_TEXT ? `${collapsed.slice(0, MAX_LABEL_TEXT)}…` : collapsed;
     if (actions.readAloud) {
       items.push(
         { label: 'Read selection aloud', click: () => actions.readAloud('selection') },
@@ -86,7 +90,7 @@ function buildContextMenuTemplate(params, actions) {
     }
     items.push(
       { label: 'Copy', click: () => actions.edit('copy') },
-      { label: `Search ${engineFor(actions.searchEngine?.()).name} for “${short}”`, click: () => actions.searchFor(text) },
+      { label: `Search ${engineFor(actions.searchEngine?.()).name} for “${menuLabel(short)}”`, click: () => actions.searchFor(text) },
     );
   }
 
@@ -106,6 +110,7 @@ function buildContextMenuTemplate(params, actions) {
 function attachContextMenu(contents, win, makeActions) {
   const { Menu } = require('electron');
   contents.on('context-menu', (_event, params) => {
+    if (contents.isDestroyed() || win.isDestroyed()) return;
     const template = buildContextMenuTemplate(params, makeActions(contents));
     if (template.length === 0) return;
     Menu.buildFromTemplate(template).popup({ window: win });

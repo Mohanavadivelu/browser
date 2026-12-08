@@ -40,6 +40,7 @@ const DarkMenu = (() => {
   }
 
   function close() {
+    toggleSeq += 1;
     if (!stack.length) return;
     closeFrom(0);
     document.removeEventListener('mousedown', onOutside, true);
@@ -78,7 +79,12 @@ const DarkMenu = (() => {
     const { row, item } = menu.rows[index];
     closeFrom(menu.level + 1);
     const seq = openSeq;
-    let items = await item.submenu();
+    let items;
+    try {
+      items = await item.submenu();
+    } catch {
+      items = [];
+    }
     if (seq !== openSeq || stack[menu.level] !== menu || menu.active !== index) return;
     if (!items?.length) items = [{ label: '(empty)', disabled: true }];
     const box = row.getBoundingClientRect();
@@ -227,7 +233,13 @@ const DarkMenu = (() => {
       return;
     }
     const seq = ++toggleSeq;
-    const [items, opts] = await Promise.all([getItems(), getOptions()]);
+    let items;
+    let opts;
+    try {
+      [items, opts] = await Promise.all([getItems(), getOptions()]);
+    } catch {
+      return;
+    }
     if (seq !== toggleSeq || !items) return;
     open(items, { ...opts, anchor });
   }

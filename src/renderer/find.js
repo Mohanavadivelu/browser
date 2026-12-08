@@ -5,7 +5,7 @@ const input = document.getElementById('query');
 const count = document.getElementById('count');
 
 function search(options) {
-  api.find.query(input.value, options);
+  api.find.query(input.value, options).catch(() => {});
 }
 
 function showResult({ active, matches }) {
@@ -25,12 +25,12 @@ input.addEventListener('keydown', (event) => {
     search({ next: true, forward: !event.shiftKey });
   } else if (event.key === 'Escape') {
     event.preventDefault();
-    api.find.close();
+    api.find.close().catch(() => {});
   }
 });
 document.getElementById('next').addEventListener('click', () => search({ next: true, forward: true }));
 document.getElementById('prev').addEventListener('click', () => search({ next: true, forward: false }));
-document.getElementById('close').addEventListener('click', () => api.find.close());
+document.getElementById('close').addEventListener('click', () => api.find.close().catch(() => {}));
 
 api.onFindResult(showResult);
 api.onFindFocus(() => {

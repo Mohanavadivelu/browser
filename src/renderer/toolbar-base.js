@@ -52,7 +52,8 @@ function element(tag, className, text) {
 // Resolves to the window's height, so a menu knows how far down it can reach.
 const overlayHeights = { suggestions: 0, star: 0, shield: 0, downloads: 0, videos: 0, site: 0, tabsearch: 0, group: 0, menu: 0, splitdrop: 0, speech: 0 };
 function requestOverlay(name, height) {
-  overlayHeights[name] = Math.max(0, Math.min(Math.ceil(height), 4000));
+  const safe = Number.isFinite(height) ? height : 0;
+  overlayHeights[name] = Math.max(0, Math.min(Math.ceil(safe), 4000));
   return api.window.setSuggestionsHeight(Math.max(...Object.values(overlayHeights)));
 }
 

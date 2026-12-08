@@ -5,12 +5,14 @@
 function createShortcutHandler({ tabs, host, ui, actions }) {
   return function onBeforeInput(event, input, source) {
     if (input.type !== 'keyDown') return;
-    const ctrl = input.control || input.meta;
+    // On Windows, AltGr is reported as control+alt; exclude it from Ctrl shortcuts.
+    const ctrl = (input.control || input.meta) && !input.alt;
     const key = input.key.toLowerCase();
-    const inPage = Boolean(source) && source === tabs.active?.view.webContents;
+    const inPage = Boolean(source) && source === tabs.active?.view?.webContents;
     // In full screen a page gets Esc for itself (to close its own pop-ups, say); holding Esc,
     // or pressing it in the browser's own bars, leaves full screen. F11 always does.
     const escapeLeavesFullscreen = !inPage || input.isAutoRepeat;
+    const recordingActive = actions.isRecording ? actions.isRecording() : true;
     let handled = true;
 
     if (input.key === 'F11') host.toggleFullscreen();
@@ -23,17 +25,21 @@ function createShortcutHandler({ tabs, host, ui, actions }) {
     else if (ctrl && input.shift && key === 'n') tabs.create({ isPrivate: true });
     else if (ctrl && input.shift && key === 'a') {
       // Search the open tabs: a list in the toolbar, which takes the keyboard.
-      host.setRevealed(true);
-      ui.webContents.focus();
-      ui.webContents.send('ui:tab-search');
+      if (!host.mode.htmlFullscreen) {
+        host.setRevealed(true);
+        ui.webContents.focus();
+        ui.webContents.send('ui:tab-search');
+      } else {
+        handled = false;
+      }
     }
     else if (ctrl && input.shift && key === 't') tabs.reopenClosed();
     else if (ctrl && input.shift && key === 'o') actions.openLibrary('bookmarks');
     else if (ctrl && input.shift && key === 'b') actions.toggleBookmarksBar();
     else if (ctrl && input.shift && key === 'e') actions.toggleRecording();
-    else if (ctrl && input.shift && key === 'm') actions.addMarker();
+    else if (ctrl && input.shift && key === 'm' && recordingActive) actions.addMarker();
     else if ((ctrl && input.shift && key === 'r') || (ctrl && input.key === 'F5')) tabs.reloadIgnoringCache();
-    else if (ctrl && input.shift && key === 'p') actions.togglePause();
+    else if (ctrl && input.shift && key === 'p' && recordingActive) actions.togglePause();
     else if (ctrl && input.shift && key === 's') actions.screenshot();
     else if (ctrl && input.shift && key === 'f') actions.fullScreenshot();
     // Read aloud: start, or pause and resume.
@@ -55,9 +61,13 @@ function createShortcutHandler({ tabs, host, ui, actions }) {
     else if (ctrl && !input.alt && (input.key === '-' || input.key === '_')) actions.zoom(-1);
     else if (ctrl && !input.alt && input.key === '0') actions.zoom(0);
     else if (ctrl && !input.shift && key === 'l') {
-      host.setRevealed(true);
-      ui.webContents.focus();
-      ui.webContents.send('ui:focus-address');
+      if (!host.mode.htmlFullscreen) {
+        host.setRevealed(true);
+        ui.webContents.focus();
+        ui.webContents.send('ui:focus-address');
+      } else {
+        handled = false;
+      }
     } else if (ctrl && !input.shift && key === 'd') actions.openStar();
     else if ((ctrl && !input.shift && key === 'r') || input.key === 'F5') tabs.reload();
     else if (input.alt && input.key === 'ArrowLeft') tabs.back();

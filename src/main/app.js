@@ -15,7 +15,7 @@ const { RecordingIndex } = require('./recording/library');
 const { MEDIA_SCHEME_PRIVILEGES } = require('./recording/media-server');
 const { createRecordingController } = require('./recording/recording-controller');
 const { APP_SCHEME_PRIVILEGES, isAppUrl, serveAppPages } = require('./app-scheme');
-const { createSessionSetup } = require('./session-setup');
+const { createSessionSetup, cleanUserAgent } = require('./session-setup');
 const { ContentBlocker, hostOf } = require('./blocker');
 const bookmarkTree = require('./bookmarks');
 const { BookmarkIcons } = require('./bookmark-icons');
@@ -82,11 +82,13 @@ async function start(options = {}) {
     return null;
   }
   await app.whenReady();
+  app.userAgentFallback = cleanUserAgent(app.userAgentFallback);
   Menu.setApplicationMenu(null);
 
-  app.on('web-contents-created', (_event, contents) => {
+  const onWebContentsCreated = (_event, contents) => {
     contents.on('will-attach-webview', (event) => event.preventDefault());
-  });
+  };
+  app.on('web-contents-created', onWebContentsCreated);
 
   // ---------- Stored data ----------
   const userData = app.getPath('userData');
@@ -154,6 +156,8 @@ async function start(options = {}) {
     },
   });
   let refreshBlockerLists = () => {};
+  let blockerFirstTimer = null;
+  let blockerInterval = null;
   if (options.blockerFilters != null) {
     blocker.useFilters(options.blockerFilters);
   } else {
@@ -164,8 +168,10 @@ async function start(options = {}) {
         .then(() => pushState())
         .catch((error) => console.error(`Could not update the ad and tracker lists: ${error.message}`));
     };
-    setTimeout(refreshBlockerLists, BLOCKER_FIRST_UPDATE_MS).unref?.();
-    setInterval(refreshBlockerLists, BLOCKER_CHECK_MS).unref?.();
+    blockerFirstTimer = setTimeout(refreshBlockerLists, BLOCKER_FIRST_UPDATE_MS);
+    blockerFirstTimer.unref?.();
+    blockerInterval = setInterval(refreshBlockerLists, BLOCKER_CHECK_MS);
+    blockerInterval.unref?.();
   }
   const findTabByContents = (contents) => {
     if (!tabs || !contents) return null;
@@ -197,6 +203,13 @@ async function start(options = {}) {
   serveAppPages(session.fromPartition(UI_PARTITION), RENDERER_DIR);
   const host = new BrowserWindow({ preloadPath: PRELOAD_PATH });
   const { win, ui, indicator, find, player } = host;
+  // Auto-reload the browser's own chrome views if one of their renderer processes crashes.
+  for (const view of [ui, indicator, find, host.splitView, player]) {
+    view.webContents.on('render-process-gone', (_event, details) => {
+      console.error(`Chrome view renderer gone: ${details.reason}`);
+      if (details.reason !== 'clean-exit' && !win.isDestroyed() && isLive(view.webContents)) view.webContents.reload();
+    });
+  }
   const getRecordingFolder = () => settings.data.recordingFolder ?? path.join(app.getPath('videos'), 'Simple Browser');
 
   let tabs;
@@ -478,9 +491,10 @@ async function start(options = {}) {
   };
 
   // Right-click menus: full menu in web pages, only edit commands in the browser's own text boxes.
-  const edit = (contents) => (name) => { if (EDIT_COMMANDS.has(name)) contents[name](); };
+  const edit = (contents) => (name) => { if (EDIT_COMMANDS.has(name) && isLive(contents)) contents[name](); };
   // A saved video or sound is marked as one on the Downloads page.
   const saveMedia = (contents, url, kind) => {
+    if (!isLive(contents)) return;
     const isPrivate = Boolean(findTabByContents(contents)?.isPrivate);
     downloads.expect(url, { kind, isPrivate });
     contents.downloadURL(url);
@@ -493,21 +507,21 @@ async function start(options = {}) {
     attachContextMenu(contents, win, () => ({
       openInNewTab: (url) => tabs.create({ url, isPrivate: tab.isPrivate }),
       copyText: (text) => clipboard.writeText(text),
-      saveImage: (url) => contents.downloadURL(url),
+      saveImage: (url) => { if (isLive(contents)) contents.downloadURL(url); },
       saveMedia: (url, kind) => saveMedia(contents, url, kind),
-      copyImage: (x, y) => contents.copyImageAt(x, y),
+      copyImage: (x, y) => { if (isLive(contents)) contents.copyImageAt(x, y); },
       edit: edit(contents),
       readAloud: (mode) => readTab(tab, mode),
-      replaceMisspelling: (word) => contents.replaceMisspelling(word),
-      addToDictionary: (word) => contents.session.addWordToSpellCheckerDictionary(word),
-      searchFor: (text) => tabs.create({ url: engineFor(settings.data.searchEngine).url + encodeURIComponent(text), isPrivate: tab.isPrivate }),
+      replaceMisspelling: (word) => { if (isLive(contents)) contents.replaceMisspelling(word); },
+      addToDictionary: (word) => { if (isLive(contents)) contents.session.addWordToSpellCheckerDictionary(word); },
+      searchFor: (text) => tabs.create({ url: engineFor(settings.data.searchEngine).url + encodeURIComponent(String(text).slice(0, 500)), isPrivate: tab.isPrivate }),
       searchEngine: () => settings.data.searchEngine,
       navigation: {
-        canGoBack: () => contents.navigationHistory.canGoBack(),
-        canGoForward: () => contents.navigationHistory.canGoForward(),
-        back: () => contents.navigationHistory.goBack(),
-        forward: () => contents.navigationHistory.goForward(),
-        reload: () => contents.reload(),
+        canGoBack: () => isLive(contents) && contents.navigationHistory.canGoBack(),
+        canGoForward: () => isLive(contents) && contents.navigationHistory.canGoForward(),
+        back: () => { if (isLive(contents)) contents.navigationHistory.goBack(); },
+        forward: () => { if (isLive(contents)) contents.navigationHistory.goForward(); },
+        reload: () => { if (isLive(contents)) contents.reload(); },
       },
     }));
   });
@@ -526,15 +540,20 @@ async function start(options = {}) {
     if (shouldRecordHistory(tab)) history.updateTitle(url, title);
   });
 
+  const findState = { contents: null, requestId: 0 };
   tabs.on('found', (tab, result) => {
     if (tab.id !== tabs.activeId || !result.finalUpdate) return;
-    find.webContents.send('find:result', { active: result.activeMatchOrdinal, matches: result.matches });
+    if (findState.requestId && result.requestId !== findState.requestId) return;
+    if (isLive(find.webContents)) find.webContents.send('find:result', { active: result.activeMatchOrdinal, matches: result.matches });
   });
   host.on('find-change', (open) => {
     if (open) return;
-    const contents = tabs.active?.view.webContents;
-    contents?.stopFindInPage('clearSelection');
-    contents?.focus();
+    if (isLive(findState.contents)) findState.contents.stopFindInPage('clearSelection');
+    const activeContents = tabs.active?.view?.webContents;
+    if (isLive(activeContents) && activeContents !== findState.contents) activeContents.stopFindInPage('clearSelection');
+    findState.contents = null;
+    findState.requestId = 0;
+    if (isLive(activeContents)) activeContents.focus();
   });
 
   tabs.on('activated', (id) => {
@@ -696,6 +715,7 @@ async function start(options = {}) {
       tabs, host, zoom, dialog: appDialog, win, documentsDir: () => app.getPath('documents'), getRecordingFolder, notify, pushState, broadcastToLibrary,
     }),
     ...recording.actions,
+    isRecording: () => recorder.active,
     notify,
     // Split tabs: a new tab beside the one in use (Ctrl+Shift+L), and a side's ⋯ menu.
     splitWithNewTab: () => {
@@ -806,11 +826,11 @@ async function start(options = {}) {
     const frame = event.senderFrame;
     if (!frame || frame !== event.sender.mainFrame || !isAppUrl(frame.url)) return null;
     const id = event.sender.id;
-    if (id === ui.webContents.id) return 'toolbar';
-    if (id === indicator.webContents.id) return 'indicator';
-    if (id === find.webContents.id) return 'find';
-    if (id === host.splitView.webContents.id) return 'split';
-    if (id === player.webContents.id) return 'player';
+    if (isLive(ui.webContents) && id === ui.webContents.id) return 'toolbar';
+    if (isLive(indicator.webContents) && id === indicator.webContents.id) return 'indicator';
+    if (isLive(find.webContents) && id === find.webContents.id) return 'find';
+    if (isLive(host.splitView.webContents) && id === host.splitView.webContents.id) return 'split';
+    if (isLive(player.webContents) && id === player.webContents.id) return 'player';
     if (tabs.internalContents().some((contents) => contents.id === id)) return 'library';
     return null;
   };
@@ -818,7 +838,7 @@ async function start(options = {}) {
 
   const context = {
     app, shell, host, dialog: appDialog, blocker, refreshBlockerLists, updates, bookmarkIcons, keepBookmarkIcons, tabs, recorder, settings, history, downloads, recordingsIndex, zoom,
-    ui, find, actions, notify, pushState, buildState, getRecordingFolder, broadcastToLibrary, videoFinder, openDownload, saveMedia, clipboard,
+    ui, find, findState, actions, notify, pushState, buildState, getRecordingFolder, broadcastToLibrary, videoFinder, openDownload, saveMedia, clipboard,
     whenDone, defaultDownloadDir, downloadFolders, fetchIn, permissionLog, certificates, cookieClock, blockingActiveFor, toggleReader,
     darkPages, applyPageSettings, openPinned, splitSides,
     readAloud, speechStore, speechState, speech, speechVoices: VOICES, memory, sleepOtherTabs,
@@ -885,9 +905,14 @@ async function start(options = {}) {
     clearTimeout(sessionTimer);
     clearTimeout(pinnedTimer);
     clearTimeout(downloadTimer);
+    clearTimeout(blockerFirstTimer);
+    clearInterval(blockerInterval);
+    memorySaver.stop();
+    memory.stop();
     whenDone.cancelCountdown();
     recording.dispose();
     idle?.dispose();
+    app.off('web-contents-created', onWebContentsCreated);
     if (!options.skipSingleInstanceLock) app.off('second-instance', onSecondInstance);
     // A closed window leaves the pages of its views running; close them, so a toolbar or tab of a
     // closed window cannot keep calling in (the tests open several windows in one process).

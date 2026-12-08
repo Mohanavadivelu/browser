@@ -5,6 +5,7 @@
 // listens to the main process.
 
 function renderToolbar() {
+  if (!state) return;
   const tab = activeTab();
   $('back').disabled = !tab?.canGoBack;
   $('forward').disabled = !tab?.canGoForward;
@@ -107,14 +108,16 @@ $('address').addEventListener('blur', () => {
 document.addEventListener('mouseover', () => {
   pointerInside = true;
   clearTimeout(hideTimer);
-  if (state?.fullscreen) api.window.reveal(true);
+  if (state?.fullscreen && !state.revealed) api.window.reveal(true);
 });
 document.documentElement.addEventListener('mouseleave', () => {
   pointerInside = false;
   scheduleHide();
 });
 
+let receivedPush = false;
 api.onState((update) => {
+  receivedPush = true;
   const next = withIcons(update, tabIcons);
   // Moving to another tab (or page) saves and closes the star's popover.
   if (starBookmark && state && (next.activeId !== state.activeId || activeTabUrl(next) !== activeTabUrl(state))) closeStar(true);
@@ -141,4 +144,8 @@ api.onRecordingCommand((command) => {
 });
 setInterval(() => { if (state?.recording.active) renderRecording(); }, 500);
 
-api.getState().then((initial) => { state = withIcons(initial, tabIcons); render(); });
+api.getState().then((initial) => {
+  if (receivedPush) return;
+  state = withIcons(initial, tabIcons);
+  render();
+});

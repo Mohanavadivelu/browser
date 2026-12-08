@@ -50,7 +50,7 @@ function registerIpcHandlers(ipc, ctx) {
   const {
     app, shell, dialog, host, tabs, recorder, settings, history, downloads, recordingsIndex, blocker, refreshBlockerLists, updates,
     bookmarkIcons, keepBookmarkIcons,
-    ui, find, actions, notify, pushState, buildState, getRecordingFolder, broadcastToLibrary, showMenu,
+    ui, find, findState, actions, notify, pushState, buildState, getRecordingFolder, broadcastToLibrary, showMenu,
     videoFinder, openDownload, saveMedia, clipboard, whenDone, defaultDownloadDir, downloadFolders, fetchIn,
     permissionLog, certificates, cookieClock, regularSession, blockingActiveFor, toggleReader,
     darkPages, applyPageSettings, openPinned, splitSides,
@@ -209,14 +209,20 @@ function registerIpcHandlers(ipc, ctx) {
 
   // Find in page
   ipc.handle('find:query', FIND, findQuery, (_e, query, options) => {
-    const contents = tabs.active?.view.webContents;
-    if (!contents) return;
+    const contents = tabs.active?.view?.webContents;
+    if (!isLive(contents)) return;
+    if (findState && findState.contents && findState.contents !== contents && isLive(findState.contents)) {
+      findState.contents.stopFindInPage('clearSelection');
+    }
+    if (findState) findState.contents = contents;
     if (!query) {
       contents.stopFindInPage('clearSelection');
-      find.webContents.send('find:result', { active: 0, matches: 0 });
+      if (findState) findState.requestId = 0;
+      if (isLive(find.webContents)) find.webContents.send('find:result', { active: 0, matches: 0 });
       return;
     }
-    contents.findInPage(query, { forward: options.forward !== false, findNext: options.next === true, matchCase: false });
+    const requestId = contents.findInPage(query, { forward: options.forward !== false, findNext: options.next === true, matchCase: false });
+    if (findState) findState.requestId = requestId;
   });
   ipc.handle('find:close', FIND, none, () => host.closeFind());
 
