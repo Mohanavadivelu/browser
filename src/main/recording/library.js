@@ -5,14 +5,36 @@ const path = require('node:path');
 
 const ALLOWED_EXTENSIONS = new Map([['.webm', 'video'], ['.png', 'image']]);
 const MAX_NAME_LENGTH = 150;
-const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i;
+
+function isReservedName(name) {
+  const stem = String(name ?? '').split('.')[0].trim();
+  return RESERVED.test(stem);
+}
 
 // A recording file name is safe only if it is a plain file name inside the recordings folder.
 function isSafeName(folder, name) {
   if (typeof name !== 'string' || name.length === 0 || name.length > MAX_NAME_LENGTH) return false;
   if (name !== path.basename(name) || name.startsWith('.') || /[\\/:*?"<>|\u0000-\u001f]/.test(name)) return false;
+  if (isReservedName(name)) return false;
   if (!ALLOWED_EXTENSIONS.has(path.extname(name).toLowerCase())) return false;
   return path.dirname(path.resolve(folder, name)) === path.resolve(folder);
+}
+
+// True when `filePath` is an existing regular file (not a symlink) directly inside `folder`.
+function regularFileStats(folder, filePath) {
+  try {
+    const stats = fs.lstatSync(filePath);
+    if (stats.isSymbolicLink() || !stats.isFile()) return null;
+    const realDir = fs.realpathSync(path.dirname(filePath));
+    const realFolder = fs.realpathSync(folder);
+    const same = process.platform === 'win32'
+      ? realDir.toLowerCase() === realFolder.toLowerCase()
+      : realDir === realFolder;
+    return same ? stats : null;
+  } catch {
+    return null;
+  }
 }
 
 // A file name from a page title, without characters Windows forbids ("Q3: sales" -> "Q3 sales.pdf");
@@ -23,11 +45,11 @@ function pdfFileName(title) {
 
 function sanitizeBaseName(text) {
   const cleaned = String(text ?? '')
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .trim()
-    .replace(/[. ]+$/, '')
-    .slice(0, 100);
-  return cleaned && !RESERVED.test(cleaned) && !cleaned.startsWith('.') ? cleaned : null;
+    .slice(0, 100)
+    .replace(/[. ]+$/, '');
+  return cleaned && !isReservedName(cleaned) && !cleaned.startsWith('.') ? cleaned : null;
 }
 
 // Remembers recording lengths, because the video files themselves do not store a duration.
@@ -48,31 +70,34 @@ function cleanMarkers(list) {
 class RecordingIndex {
   constructor(filePath) {
     this.filePath = filePath;
-    this.durations = {};
-    this.markers = {};
+    this.durations = Object.create(null);
+    this.markers = Object.create(null);
   }
 
   load() {
     try {
       const raw = plainObject(JSON.parse(fs.readFileSync(this.filePath, 'utf8')));
-      const current = 'durations' in raw && typeof raw.durations === 'object';
-      this.durations = plainObject(current ? raw.durations : raw);
-      this.markers = {};
+      const current = Object.hasOwn(raw, 'durations') && typeof raw.durations === 'object';
+      this.durations = Object.assign(Object.create(null), plainObject(current ? raw.durations : raw));
+      this.markers = Object.create(null);
       for (const [name, list] of Object.entries(current ? plainObject(raw.markers) : {})) {
         const markers = cleanMarkers(list);
         if (markers.length) this.markers[name] = markers;
       }
     } catch {
-      this.durations = {};
-      this.markers = {};
+      this.durations = Object.create(null);
+      this.markers = Object.create(null);
     }
   }
 
   save() {
+    const tmp = `${this.filePath}.tmp`;
     try {
       fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-      fs.writeFileSync(this.filePath, JSON.stringify({ durations: this.durations, markers: this.markers }));
+      fs.writeFileSync(tmp, JSON.stringify({ durations: this.durations, markers: this.markers }));
+      fs.renameSync(tmp, this.filePath);
     } catch (error) {
+      try { fs.rmSync(tmp, { force: true }); } catch {}
       console.error(`Could not save the recordings index: ${error.message}`);
     }
   }
@@ -144,8 +169,8 @@ function listRecordings(folder, index) {
   for (const name of names) {
     if (!isSafeName(folder, name)) continue;
     try {
-      const stats = fs.statSync(path.join(folder, name));
-      if (!stats.isFile()) continue;
+      const stats = regularFileStats(folder, path.join(folder, name));
+      if (!stats) continue;
       entries.push({
         name,
         type: ALLOWED_EXTENSIONS.get(path.extname(name).toLowerCase()),
@@ -163,15 +188,17 @@ function listRecordings(folder, index) {
 
 function renameRecording(folder, name, newBase, index) {
   if (!isSafeName(folder, name)) return { ok: false, reason: 'invalid-name' };
+  const source = path.join(folder, name);
+  if (!regularFileStats(folder, source)) return { ok: false, reason: 'missing' };
   const base = sanitizeBaseName(newBase);
   if (!base) return { ok: false, reason: 'invalid-name' };
   const newName = base + path.extname(name).toLowerCase();
   if (!isSafeName(folder, newName)) return { ok: false, reason: 'invalid-name' };
   if (newName === name) return { ok: true, name };
   const target = path.join(folder, newName);
-  if (fs.existsSync(target)) return { ok: false, reason: 'exists' };
+  if (newName.toLowerCase() !== name.toLowerCase() && fs.existsSync(target)) return { ok: false, reason: 'exists' };
   try {
-    fs.renameSync(path.join(folder, name), target);
+    fs.renameSync(source, target);
   } catch (error) {
     return { ok: false, reason: 'failed', message: error.message };
   }
@@ -183,7 +210,7 @@ function renameRecording(folder, name, newBase, index) {
 async function deleteRecording(folder, name, trash, index) {
   if (!isSafeName(folder, name)) return { ok: false, reason: 'invalid-name' };
   const target = path.join(folder, name);
-  if (!fs.existsSync(target)) return { ok: false, reason: 'missing' };
+  if (!regularFileStats(folder, target)) return { ok: false, reason: 'missing' };
   try {
     await trash(target);
   } catch (error) {
@@ -262,6 +289,6 @@ async function joinRecording(folder, name, index, write) {
 }
 
 module.exports = {
-  isSafeName, sanitizeBaseName, pdfFileName, RecordingIndex, listRecordings, renameRecording, deleteRecording,
+  isSafeName, regularFileStats, sanitizeBaseName, pdfFileName, RecordingIndex, listRecordings, renameRecording, deleteRecording,
   freeName, partsOf, trimRecording, joinRecording,
 };

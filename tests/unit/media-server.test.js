@@ -63,7 +63,19 @@ test('only plain recording and screenshot names inside the folder are served', (
     mediaUrl('missing.webm'),
     'sb-media://elsewhere/recording-1.webm',
     'sb-media://recordings/%E0%A4%A',
+    mediaUrl('con.webm'),
+    mediaUrl('nul.png'),
+    mediaUrl('con.foo.webm'),
+    'https://recordings/recording-1.webm',
   ]) {
     assert.equal(serveMedia(folder, url).status, 404, url);
   }
+  assert.equal(serveMedia(folder, mediaUrl('recording-1.webm'), undefined, 'POST').status, 405);
+  assert.equal(serveMedia(folder, mediaUrl('recording-1.webm'), undefined, 'HEAD').status, 200);
+  assert.equal(serveMedia(folder, mediaUrl('recording-1.webm')).headers.get('x-content-type-options'), 'nosniff');
+
+  const { pdfFileName, sanitizeBaseName } = require('../../src/main/recording/library');
+  assert.equal(pdfFileName('CON.2026'), 'page.pdf');
+  assert.equal(sanitizeBaseName('NUL.anything'), null);
+  assert.equal(sanitizeBaseName(`${'a'.repeat(98)}...`), 'a'.repeat(98));
 });

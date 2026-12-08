@@ -22,7 +22,7 @@ const { createBackup, parseBackup, restoreBackup, MAX_BYTES: MAX_BACKUP_BYTES } 
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 const {
-  isSafeName, listRecordings, renameRecording, deleteRecording, trimRecording, joinRecording, partsOf,
+  isSafeName, regularFileStats, listRecordings, renameRecording, deleteRecording, trimRecording, joinRecording, partsOf,
 } = require('./recording/library');
 const { writeRecording } = require('./recording/webm-edit');
 
@@ -567,32 +567,43 @@ function registerIpcHandlers(ipc, ctx) {
   });
 
   // Recordings and screenshots
-  const recordingPath = (name) => (isSafeName(getRecordingFolder(), name) ? path.join(getRecordingFolder(), name) : null);
+  const recordingPath = (name) => {
+    const folder = getRecordingFolder();
+    if (!isSafeName(folder, name)) return null;
+    const target = path.join(folder, name);
+    return regularFileStats(folder, target) ? target : null;
+  };
+  // Trimmed, joined, renamed and deleted copies skip a part still being recorded.
+  const beingRecorded = (names) => {
+    if (!recorder.file) return false;
+    const current = path.basename(recorder.file.filePath).toLowerCase();
+    return names.some((name) => String(name).toLowerCase() === current);
+  };
   ipc.handle('recordings:list', LIBRARY, none, () => ({
     folder: getRecordingFolder(),
     entries: listRecordings(getRecordingFolder(), recordingsIndex).map((entry) => ({ ...entry, url: mediaUrl(entry.name) })),
   }));
   ipc.handle('recordings:open', LIBRARY, text, async (_e, name) => {
     const target = recordingPath(name);
-    if (!target || !fs.existsSync(target)) return false;
+    if (!target) return false;
     return (await shell.openPath(target)) === '';
   });
   ipc.handle('recordings:reveal', LIBRARY, text, (_e, name) => {
     const target = recordingPath(name);
-    if (target && fs.existsSync(target)) shell.showItemInFolder(target);
+    if (target) shell.showItemInFolder(target);
   });
   ipc.handle('recordings:rename', LIBRARY, twoTexts, (_e, name, newName) => {
+    if (beingRecorded([name])) return { ok: false, reason: 'recording' };
     const result = renameRecording(getRecordingFolder(), name, newName, recordingsIndex);
     if (result.ok) broadcastToLibrary('recordings:changed');
     return result;
   });
   ipc.handle('recordings:delete', LIBRARY, text, async (_e, name) => {
+    if (beingRecorded([name])) return { ok: false, reason: 'recording' };
     const result = await deleteRecording(getRecordingFolder(), name, (target) => shell.trashItem(target), recordingsIndex);
     if (result.ok) broadcastToLibrary('recordings:changed');
     return result;
   });
-  // Trimmed and joined copies are new files; a part still being recorded is left alone.
-  const beingRecorded = (names) => Boolean(recorder.file) && names.includes(path.basename(recorder.file.filePath));
   ipc.handle('recordings:trim', LIBRARY, trimRange, async (_e, name, startMs, endMs) => {
     if (beingRecorded([name])) return { ok: false, reason: 'recording' };
     const result = await trimRecording(getRecordingFolder(), name, startMs, endMs, recordingsIndex, writeRecording);
@@ -606,8 +617,12 @@ function registerIpcHandlers(ipc, ctx) {
     return result;
   });
   ipc.handle('recordings:open-folder', LIBRARY, none, async () => {
-    fs.mkdirSync(getRecordingFolder(), { recursive: true });
-    await shell.openPath(getRecordingFolder());
+    try {
+      await fs.promises.mkdir(getRecordingFolder(), { recursive: true });
+      await shell.openPath(getRecordingFolder());
+    } catch (error) {
+      notify(`Could not open the recordings folder: ${error instanceof Error ? error.message : String(error)}`, 'error');
+    }
   });
   ipc.handle('screenshot:take', TOOLBAR, none, () => actions.screenshot());
   ipc.handle('screenshot:full', TOOLBAR, none, () => actions.fullScreenshot());

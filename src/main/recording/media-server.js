@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { Readable } = require('node:stream');
-const { isSafeName } = require('./library');
+const { isSafeName, regularFileStats } = require('./library');
 
 // The browser's own pages show recordings and screenshots through this private scheme, e.g.
 // sb-media://recordings/recording-20261125-101500.webm. It is served only in the session of the
@@ -46,27 +46,24 @@ function parseRange(header, size) {
 }
 
 // The answer for one request, from the file name in the URL.
-function serveMedia(folder, url, rangeHeader) {
+function serveMedia(folder, url, rangeHeader, method = 'GET') {
+  if (method !== 'GET' && method !== 'HEAD') return new Response('Method not allowed', { status: 405 });
   let name;
   try {
     const parsed = new URL(url);
-    if (parsed.host !== 'recordings') return new Response('Not found', { status: 404 });
+    if (parsed.protocol !== `${MEDIA_SCHEME}:` || parsed.host !== 'recordings') return new Response('Not found', { status: 404 });
     name = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
   } catch {
     return new Response('Not found', { status: 404 });
   }
   if (!isSafeName(folder, name)) return new Response('Not found', { status: 404 });
   const filePath = path.join(folder, name);
-  let size;
-  try {
-    const stats = fs.statSync(filePath);
-    if (!stats.isFile()) return new Response('Not found', { status: 404 });
-    size = stats.size;
-  } catch {
-    return new Response('Not found', { status: 404 });
-  }
+  const stats = regularFileStats(folder, filePath);
+  if (!stats) return new Response('Not found', { status: 404 });
+  const size = stats.size;
   const headers = {
     'Content-Type': CONTENT_TYPES[path.extname(name).toLowerCase()],
+    'X-Content-Type-Options': 'nosniff',
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'no-store',
   };
@@ -74,11 +71,12 @@ function serveMedia(folder, url, rangeHeader) {
   if (range === 'invalid') {
     return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } });
   }
-  if (size === 0) return new Response(new Uint8Array(0), { status: 200, headers: { ...headers, 'Content-Length': '0' } });
+  if (size === 0) return new Response(method === 'HEAD' ? null : new Uint8Array(0), { status: 200, headers: { ...headers, 'Content-Length': '0' } });
   const { start, end } = range ?? { start: 0, end: size - 1 };
-  const body = Readable.toWeb(fs.createReadStream(filePath, { start, end }));
   if (range) headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
   headers['Content-Length'] = String(end - start + 1);
+  if (method === 'HEAD') return new Response(null, { status: range ? 206 : 200, headers });
+  const body = Readable.toWeb(fs.createReadStream(filePath, { start, end }));
   return new Response(body, { status: range ? 206 : 200, headers });
 }
 
@@ -86,7 +84,7 @@ function serveMedia(folder, url, rangeHeader) {
 function serveRecordings(session, getFolder) {
   // A second start in the same process (tests do this) replaces the handler.
   if (session.protocol.isProtocolHandled(MEDIA_SCHEME)) session.protocol.unhandle(MEDIA_SCHEME);
-  session.protocol.handle(MEDIA_SCHEME, (request) => serveMedia(getFolder(), request.url, request.headers.get('range')));
+  session.protocol.handle(MEDIA_SCHEME, (request) => serveMedia(getFolder(), request.url, request.headers.get('range'), request.method));
 }
 
 module.exports = { MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES, mediaUrl, parseRange, serveMedia, serveRecordings };
