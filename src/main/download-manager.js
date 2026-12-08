@@ -245,7 +245,9 @@ class DownloadManager extends EventEmitter {
       }
       const entry = { id: this.nextId++, ...clean, speed: 0, isPrivate: false, restored: UNFINISHED.has(raw.state) && !waiting };
       this.nextOrder = Math.max(this.nextOrder, Math.ceil(entry.order) + 1);
-      this.records.set(entry.id, { entry, item: null, started: false, wasRunning, missingAt: 0 });
+      const record = { entry, item: null, started: false, wasRunning, missingAt: 0 };
+      this.records.set(entry.id, record);
+      if (entry.state === 'completed' && entry.checksum && !entry.checksum.result && entry.path) this.verify(record);
     }
     this.schedule();
     return unfinished;
@@ -780,15 +782,19 @@ class DownloadManager extends EventEmitter {
   async verify(record) {
     const { entry } = record;
     if (!entry.checksum || !entry.path) return;
+    const seq = (record.verifySeq || 0) + 1;
+    record.verifySeq = seq;
+    const expected = entry.checksum.expected;
+    const filePath = entry.path;
     entry.checksum = { ...entry.checksum, result: 'checking' };
     this.changed();
     let result;
     try {
-      result = (await hashFile(entry.path)) === entry.checksum.expected ? 'match' : 'mismatch';
+      result = (await hashFile(filePath)) === expected ? 'match' : 'mismatch';
     } catch {
       result = 'error';
     }
-    if (!entry.checksum) return;
+    if (this.records.get(entry.id) !== record || record.verifySeq !== seq || entry.checksum?.expected !== expected) return;
     entry.checksum = { ...entry.checksum, result };
     this.changed();
     this.emit('checksum', { ...entry });

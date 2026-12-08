@@ -90,14 +90,17 @@ test('executable downloads are blocked, normal files are not', () => {
 });
 
 test('risky container, shortcut and installer types are blocked too', () => {
-  for (const name of ['disk.iso', 'disk.IMG', 'drive.vhdx', 'help.chm', 'site.url', 'x.scf', 'patch.msp',
-    'app.application', 'app.appref-ms', 'addin.xll', 'pack.cab', 'pkg.appinstaller']) {
+  for (const name of ['disk.iso', 'disk.IMG', 'drive.vhdx', 'help.chm', 'site.url', 'site.website', 'x.scf',
+    'patch.msp', 'update.msu', 'remote.rdp', 'prov.ppkg', 'app.xbap', 'scrap.shs', 'look.themepack',
+    'macro.docm', 'sheet.xlsm', 'deck.pptm', 'ps.cdxml', 'app.application', 'app.appref-ms',
+    'addin.xll', 'pack.cab', 'pkg.appinstaller']) {
     assert.equal(isDangerousFile(name), true, name);
   }
 });
 
-test('trailing dots and spaces and full Windows paths do not hide the extension', () => {
-  for (const name of ['setup.exe.', 'setup.exe ', 'setup.exe. .', 'C:\\Users\\me\\Downloads\\setup.exe', 'C:\\dl\\notes.txt\\..\\run.bat']) {
+test('trailing dots, spaces, NTFS streams and full Windows paths do not hide the extension', () => {
+  for (const name of ['setup.exe.', 'setup.exe ', 'setup.exe. .', 'setup.exe::$DATA', 'run.bat:stream',
+    'setup.exe. :$DATA', 'C:\\Users\\me\\Downloads\\setup.exe', 'C:\\dl\\notes.txt\\..\\run.bat']) {
     assert.equal(isDangerousFile(name), true, name);
   }
   assert.equal(isDangerousFile('C:\\dl.exe\\notes.txt'), false);

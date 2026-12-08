@@ -524,9 +524,26 @@ async function start(options = {}) {
   downloads.on('completed', (entry) => {
     // Marked (or not) before anything can open it. Audio the browser made itself didn't come
     // from the internet.
-    if (!entry.made) setInternetMark(entry.path, settings.data.markOfTheWeb);
+    const markWanted = !entry.made && settings.data.markOfTheWeb;
+    const markedOk = !markWanted || setInternetMark(entry.path, true);
+    if (!entry.made && !settings.data.markOfTheWeb) setInternetMark(entry.path, false);
     notify(entry.made ? `Audio saved: ${entry.filename}` : `Download complete: ${entry.filename}`);
-    if (entry.openWhenDone) openDownload(entry.id);
+    // When a SHA-256 checksum is configured, defer auto-open until the hash matches.
+    if (entry.openWhenDone && !entry.checksum) {
+      if (markedOk) openDownload(entry.id);
+      else notify(`Could not mark ${entry.filename} as coming from the internet, so it was not opened automatically.`, 'warning');
+    }
+  });
+  downloads.on('checksum', (entry) => {
+    if (!entry.openWhenDone || entry.state !== 'completed') return;
+    if (entry.checksum?.result === 'match') {
+      const markWanted = !entry.made && settings.data.markOfTheWeb;
+      const markedOk = !markWanted || setInternetMark(entry.path, true);
+      if (markedOk) openDownload(entry.id);
+      else notify(`Could not mark ${entry.filename} as coming from the internet, so it was not opened automatically.`, 'warning');
+    } else if (entry.checksum?.result === 'mismatch') {
+      notify(`${entry.filename} did not match its SHA-256 checksum and was not opened.`, 'error');
+    }
   });
   downloads.on('change', () => {
     if (downloadTimer) return;

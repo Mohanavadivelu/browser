@@ -7,22 +7,27 @@ const path = require('node:path');
 // extensions are refused, whether the name came from the website or from the Save dialog.
 const BLOCKED_EXTENSIONS = new Set([
   // Programs and installers
-  '.exe', '.com', '.scr', '.pif', '.msi', '.msp', '.mst', '.dll', '.cpl', '.msc', '.jar', '.jnlp',
+  '.exe', '.com', '.scr', '.pif', '.msi', '.msp', '.mst', '.msu', '.dll', '.ocx', '.sys', '.cpl',
+  '.msc', '.jar', '.jnlp', '.ppkg', '.xbap', '.diagpkg',
   '.appx', '.appxbundle', '.msix', '.msixbundle', '.appinstaller', '.application', '.appref-ms',
   '.gadget', '.xll',
-  // Scripts
-  '.bat', '.cmd', '.ps1', '.ps1xml', '.ps2', '.psc1', '.psd1', '.psm1', '.vb', '.vbs', '.vbe',
+  // Scripts and macro-enabled documents
+  '.bat', '.cmd', '.ps1', '.ps1xml', '.ps2', '.ps2xml', '.psc1', '.psc2', '.psd1', '.psm1', '.cdxml',
+  '.msh', '.msh1', '.msh2', '.mshxml', '.vb', '.vbs', '.vbe',
   '.js', '.jse', '.wsf', '.wsh', '.ws', '.wsc', '.sct', '.hta', '.reg', '.inf', '.ins', '.isp',
+  '.docm', '.xlsm', '.pptm', '.dotm', '.xltm', '.potm', '.xlam',
   // Shortcuts and shell files that point at or launch other programs
-  '.lnk', '.url', '.scf', '.shb', '.library-ms', '.search-ms', '.searchconnector-ms',
-  '.settingcontent-ms', '.diagcab',
+  '.lnk', '.url', '.website', '.scf', '.shb', '.shs', '.rdp', '.theme', '.themepack', '.deskthemepack',
+  '.library-ms', '.search-ms', '.searchconnector-ms', '.settingcontent-ms', '.diagcab',
   // Containers Windows opens without a warning on the files inside
   '.iso', '.img', '.vhd', '.vhdx', '.cab', '.chm',
 ]);
 
-// Windows drops trailing dots and spaces, so "setup.exe. " is saved as "setup.exe".
+// Windows drops trailing dots and spaces ("setup.exe. " -> "setup.exe") and splits NTFS
+// alternate data streams at ":" ("setup.exe::$DATA" -> "setup.exe").
 function isDangerousFile(filename) {
-  const name = path.win32.basename(String(filename)).replace(/[. ]+$/, '');
+  const base = path.win32.basename(String(filename));
+  const name = base.split(':')[0].replace(/[. ]+$/, '');
   return BLOCKED_EXTENSIONS.has(path.win32.extname(name).toLowerCase());
 }
 
@@ -80,7 +85,7 @@ function guardDownload(item, { onBlocked, onStart, autoSaveDir, saveName, defaul
     if (blocked || !savePath || !isDangerousFile(savePath)) return;
     block(savePath);
     // Cancelling from inside the item's own event re-enters Chromium's observer list.
-    setImmediate(() => item.cancel());
+    setImmediate(() => { if (!item.getState || item.getState() === 'progressing') item.cancel(); });
   });
   // A small file can finish before any update arrives; delete it if its name is blocked.
   item.once('done', (_event, state) => {
