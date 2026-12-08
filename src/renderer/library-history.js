@@ -20,15 +20,19 @@ function dayLabel(start, now = Date.now()) {
   return new Date(start).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
-// Newest first in, days newest first out: [{ start, end, entries }].
+// Groups entries by calendar day using a Map so out-of-order entries never split into duplicate headers.
 function groupByDay(entries) {
-  const days = [];
+  const byDay = new Map();
   for (const entry of entries) {
     const start = startOfDay(entry.time);
-    if (days.at(-1)?.start !== start) days.push({ start, end: nextDay(start), entries: [] });
-    days.at(-1).entries.push(entry);
+    let day = byDay.get(start);
+    if (!day) {
+      day = { start, end: nextDay(start), entries: [] };
+      byDay.set(start, day);
+    }
+    day.entries.push(entry);
   }
-  return days;
+  return [...byDay.values()].sort((a, b) => b.start - a.start);
 }
 
 const formatTime = (time) => new Date(time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });

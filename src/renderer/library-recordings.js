@@ -24,13 +24,22 @@ function startRename(row, entry) {
   input.select();
 
   const actions = row.querySelector('.actions');
+  let saving = false;
   const save = async () => {
-    const result = await api.recordings.rename(entry.name, input.value);
-    if (result.ok) {
-      showRecordingMessage('');
-      loadRecordings();
-    } else {
-      showRecordingMessage(RENAME_ERRORS[result.reason] ?? RENAME_ERRORS.failed);
+    if (saving) return;
+    saving = true;
+    try {
+      const result = await api.recordings.rename(entry.name, input.value);
+      if (result.ok) {
+        showRecordingMessage('');
+        loadRecordings();
+      } else {
+        showRecordingMessage(RENAME_ERRORS[result.reason] ?? RENAME_ERRORS.failed);
+        saving = false;
+      }
+    } catch {
+      showRecordingMessage(RENAME_ERRORS.failed);
+      saving = false;
     }
   };
   actions.replaceChildren(button('Save', save), button('Cancel', () => { showRecordingMessage(''); loadRecordings(); }));
@@ -114,19 +123,38 @@ const TRIM_ERRORS = {
 
 async function saveTrim() {
   const entry = playerEntry;
+  if (!entry) return;
   $('trimSave').disabled = true;
   $('playerInfo').textContent = 'Saving the trimmed copy…';
-  const result = await api.recordings.trim(entry.name, Math.round(trim.start), Math.round(trim.end));
-  if (result.ok) {
-    $('playerInfo').textContent = `Saved ${result.name} (${formatDuration(result.durationMs)}). It starts at ${formatTrimTime(result.startMs)}, the keyframe at or before your start.`;
-    loadRecordings();
-  } else {
-    $('playerInfo').textContent = TRIM_ERRORS[result.reason] ?? `Could not save the trimmed copy${result.message ? `: ${result.message}` : '.'}`;
+  try {
+    const result = await api.recordings.trim(entry.name, Math.round(trim.start), Math.round(trim.end));
+    if (playerEntry !== entry) return;
+    if (result.ok) {
+      $('playerInfo').textContent = `Saved ${result.name} (${formatDuration(result.durationMs)}). It starts at ${formatTrimTime(result.startMs)}, the keyframe at or before your start.`;
+      loadRecordings();
+    } else {
+      $('playerInfo').textContent = TRIM_ERRORS[result.reason] ?? `Could not save the trimmed copy${result.message ? `: ${result.message}` : '.'}`;
+    }
+    showTrim();
+  } catch {
+    if (playerEntry === entry) {
+      $('playerInfo').textContent = 'Could not save the trimmed copy.';
+      showTrim();
+    }
   }
-  showTrim();
+}
+
+function releaseMedia(media) {
+  if (!media) return;
+  if (typeof media.pause === 'function') media.pause();
+  if (media.tagName === 'VIDEO') {
+    media.removeAttribute('src');
+    media.load();
+  }
 }
 
 function openPlayer(entry) {
+  releaseMedia($('playerMedia'));
   playerEntry = entry;
   const stage = $('playerStage');
   let media;
@@ -135,10 +163,12 @@ function openPlayer(entry) {
     media.controls = true;
     media.autoplay = true;
     media.addEventListener('loadedmetadata', () => {
-      $('playerInfo').textContent = Number.isFinite(media.duration) ? `Length ${formatDuration(media.duration * 1000)}` : '';
-      trim = { start: 0, end: Number.isFinite(media.duration) ? media.duration * 1000 : 0 };
+      if (playerEntry !== entry) return;
+      const valid = Number.isFinite(media.duration) && media.duration > 0;
+      $('playerInfo').textContent = valid ? `Length ${formatDuration(media.duration * 1000)}` : '';
+      trim = { start: 0, end: valid ? media.duration * 1000 : 0 };
       showTrim();
-      $('trimBar').hidden = false;
+      $('trimBar').hidden = !valid;
     });
   } else {
     media = element('img');
@@ -153,7 +183,9 @@ function openPlayer(entry) {
   // Markers set while recording: each jumps to its moment.
   const markers = entry.type === 'video' ? entry.markers ?? [] : [];
   $('playerMarkers').replaceChildren(...markers.map((ms, i) => {
-    const chip = button(`Marker ${i + 1} · ${formatTrimTime(ms)}`, () => { media.currentTime = ms / 1000; });
+    const chip = button(`Marker ${i + 1} · ${formatTrimTime(ms)}`, () => {
+      try { media.currentTime = ms / 1000; } catch {}
+    });
     chip.title = `Jump to marker ${i + 1}`;
     return chip;
   }));
@@ -163,8 +195,7 @@ function openPlayer(entry) {
 }
 
 function closePlayer() {
-  const media = $('playerMedia');
-  if (media?.pause) media.pause();
+  releaseMedia($('playerMedia'));
   $('playerStage').replaceChildren();
   $('player').hidden = true;
   playerEntry = null;
@@ -174,6 +205,7 @@ async function loadRecordings() {
   const { folder, entries } = await api.recordings.list();
   $('recFolder').textContent = folder;
   const list = $('recList');
+  for (const video of list.querySelectorAll('video')) releaseMedia(video);
   list.replaceChildren();
   if (entries.length === 0) {
     list.append(element('p', 'empty', 'No recordings or screenshots yet. Use ● to record or 📷 for a screenshot.'));

@@ -16,7 +16,8 @@ function withoutFragment(url) {
 function sanitizeEntries(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
-    .filter((entry) => entry && typeof entry.url === 'string' && isAllowedUrl(entry.url) && Number.isFinite(entry.time))
+    .filter((entry) => entry && typeof entry.url === 'string' && isAllowedUrl(entry.url) && Number.isFinite(entry.time) && entry.time > 0)
+    .sort((a, b) => a.time - b.time)
     .slice(-MAX_ENTRIES)
     .map((entry, index) => ({
       id: index + 1,
@@ -54,7 +55,7 @@ class History {
     const time = this.now();
     const last = this.entries.at(-1);
     if (inPage && last && withoutFragment(last.url) === withoutFragment(url)) return last;
-    if (last && last.url === url && time - last.time < SAME_PAGE_WINDOW_MS) {
+    if (last && last.url === url && time >= last.time && time - last.time < SAME_PAGE_WINDOW_MS) {
       last.time = time;
       if (title) last.title = String(title).slice(0, 300);
       this.scheduleSave();
@@ -68,7 +69,7 @@ class History {
   }
 
   updateTitle(url, title) {
-    for (let i = this.entries.length - 1; i >= 0 && i >= this.entries.length - 5; i--) {
+    for (let i = this.entries.length - 1; i >= 0 && i >= this.entries.length - 20; i--) {
       if (this.entries[i].url === url) {
         this.entries[i].title = String(title).slice(0, 300);
         this.scheduleSave();
@@ -97,15 +98,28 @@ class History {
     return this.entries.length !== before;
   }
 
-  // Visits from a backup, added to the history in time order (one already there isn't added twice).
+  // Visits from a backup, added to the history in time order (deduplicated against both existing
+  // entries and intra-backup duplicates). Returns the number of imported visits retained.
   importEntries(entries) {
-    const known = new Set(this.entries.map((entry) => `${entry.time}	${entry.url}`));
-    const added = entries.filter((entry) => !known.has(`${entry.time}	${entry.url}`));
-    const merged = [...this.entries, ...added.map((entry) => ({ ...entry }))].sort((a, b) => a.time - b.time).slice(-this.max);
-    this.entries = merged.map((entry, index) => ({ ...entry, id: index + 1 }));
+    const known = new Set(this.entries.map((entry) => `${entry.time}\t${entry.url}`));
+    const imported = [];
+    for (const entry of entries) {
+      if (!entry || typeof entry.url !== 'string' || !isAllowedUrl(entry.url) || !Number.isFinite(entry.time) || entry.time <= 0) continue;
+      const key = `${entry.time}\t${entry.url}`;
+      if (known.has(key)) continue;
+      known.add(key);
+      imported.push({ url: entry.url, title: String(entry.title ?? '').slice(0, 300), time: entry.time, _imported: true });
+    }
+    const merged = [...this.entries, ...imported].sort((a, b) => a.time - b.time).slice(-this.max);
+    let retained = 0;
+    this.entries = merged.map((entry, index) => {
+      if (entry._imported) retained += 1;
+      const { _imported: _ignore, ...clean } = entry;
+      return { ...clean, id: index + 1 };
+    });
     this.nextId = this.entries.length + 1;
     this.flush();
-    return added.length;
+    return retained;
   }
 
   // Visits between two times, from `from` up to (not including) `to`: a day on the History page.
@@ -150,13 +164,15 @@ class History {
   flush() {
     clearTimeout(this.timer);
     this.timer = null;
+    if (!this.filePath) return;
+    const temporary = `${this.filePath}.tmp`;
     try {
       fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-      const temporary = `${this.filePath}.tmp`;
       fs.writeFileSync(temporary, JSON.stringify(this.entries));
       fs.renameSync(temporary, this.filePath);
     } catch (error) {
       console.error(`Could not save history: ${error.message}`);
+      try { fs.rmSync(temporary, { force: true }); } catch {}
     }
   }
 }

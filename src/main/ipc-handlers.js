@@ -226,19 +226,30 @@ function registerIpcHandlers(ipc, ctx) {
   });
   ipc.handle('find:close', FIND, none, () => host.closeFind());
 
+  /** @param {Record<string, any> | null} [patch] */
+  const applySettingsEffects = (patch = null) => {
+    const all = patch === null;
+    if ((all && settings.data.blockTrackers) || patch?.blockTrackers === true) refreshBlockerLists?.();
+    host.setBookmarksBar(settings.data.showBookmarksBar);
+    if (!settings.data.restoreTabs && settings.data.session.urls.length) {
+      settings.update({ session: { urls: [], active: 0 } });
+    }
+    if (all || ['downloadsAtOnce', 'downloadNightOnly', 'downloadNightFrom', 'downloadNightTo'].some((key) => patch?.[key] !== undefined)) {
+      downloads.pump();
+    }
+    if (all || patch?.spellcheck !== undefined || patch?.darkPages !== undefined) applyPageSettings();
+    if (all || ['speechVoice', 'speechSpeed', 'speechEngine', 'speechPronunciations'].some((key) => patch?.[key] !== undefined)) {
+      readAloud.settingsChanged();
+    }
+    if (all || patch?.speechHighlightColor !== undefined) readAloud.repaint();
+    pushState();
+  };
+
   // Settings
   ipc.handle('settings:get', LIBRARY, none, () => settingsPayload());
   ipc.handle('settings:update', LIBRARY, settingsPatch, (_e, patch) => {
     settings.update(pickEditable(patch));
-    if (patch.blockTrackers === true) refreshBlockerLists?.();
-    host.setBookmarksBar(settings.data.showBookmarksBar);
-    if (!settings.data.restoreTabs) settings.update({ session: { urls: [], active: 0 } });
-    // A higher limit lets waiting downloads start.
-    if (patch.downloadsAtOnce !== undefined) downloads.pump();
-    if (patch.spellcheck !== undefined || patch.darkPages !== undefined) applyPageSettings();
-    if (['speechVoice', 'speechSpeed', 'speechEngine', 'speechPronunciations'].some((key) => patch[key] !== undefined)) readAloud.settingsChanged();
-    if (patch.speechHighlightColor !== undefined) readAloud.repaint();
-    pushState();
+    applySettingsEffects(patch);
     return settingsPayload();
   });
   ipc.handle('settings:dark-remove-site', LIBRARY, text, (_e, site) => {
@@ -294,10 +305,7 @@ function registerIpcHandlers(ipc, ctx) {
     pendingBackup = null;
     const done = restoreBackup(backup, parts, { settings, history, downloads, openPinned });
     keepBookmarkIcons();
-    host.setBookmarksBar(settings.data.showBookmarksBar);
-    if (!settings.data.restoreTabs) settings.update({ session: { urls: [], active: 0 } });
-    applyPageSettings();
-    pushState();
+    applySettingsEffects();
     broadcastToLibrary('bookmarks:changed');
     if (done.history !== undefined) broadcastToLibrary('history:changed');
     return { ok: true, done, settings: settingsPayload() };

@@ -2,13 +2,19 @@
 
 const api = window.browserApi;
 let recording = null;
+let tickTimer = null;
 
 function elapsedMs() {
   return recording.baseMs + (recording.runningSince === null ? 0 : Date.now() - recording.runningSince);
 }
 
 function render() {
-  if (!recording?.active) return;
+  if (!recording?.active) {
+    document.getElementById('time').textContent = '';
+    document.getElementById('pause').textContent = 'Pause';
+    document.getElementById('pill').classList.remove('paused');
+    return;
+  }
   const pad = (value) => String(value).padStart(2, '0');
   const clock = (ms) => {
     const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -21,7 +27,13 @@ function render() {
 }
 
 function update(state) {
-  recording = state.recording;
+  recording = state?.recording ?? null;
+  if (recording?.active && !tickTimer) {
+    tickTimer = setInterval(render, 500);
+  } else if (!recording?.active && tickTimer) {
+    clearInterval(tickTimer);
+    tickTimer = null;
+  }
   render();
 }
 
@@ -29,5 +41,4 @@ api.onState(update);
 document.getElementById('stop').addEventListener('click', () => api.recording.requestStop());
 document.getElementById('pause').addEventListener('click', () => api.recording.requestPause());
 document.getElementById('mark').addEventListener('click', () => api.recording.mark());
-setInterval(render, 500);
 api.getState().then(update);

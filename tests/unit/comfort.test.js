@@ -430,3 +430,48 @@ test('restore is asked for by part, and only for the parts a backup has', () => 
   assert.equal(validators.backupParts(null), false);
   assert.equal(validators.backupParts([true]), false);
 });
+
+test('ZoomController handles prototype host names, Settings backs up corrupt JSON, sanitizeSession deduplicates group tabs, and History importEntries returns retained count', () => {
+  const { ZoomController } = require('../../src/main/zoom');
+  const dir = tempDir();
+  try {
+    // Prototype keys like constructor / toString never crash zoom lookup.
+    const settingsPath = path.join(dir, 'settings.json');
+    const settings = new Settings(settingsPath);
+    const zoom = new ZoomController({ settings });
+    assert.equal(zoom.factorFor({ isPrivate: false }, 'http://constructor/'), 1);
+    assert.equal(zoom.factorFor({ isPrivate: false }, 'https://toString/'), 1);
+    assert.deepEqual(sanitizeSettings({ zoom: { constructor: 2, __proto__: 2, 'ok.example': 1.5 } }).zoom, { 'ok.example': 1.5 });
+
+    // sanitizeSession deduplicates repeated indices within a single group and caps homePage length.
+    const sanitized = sanitizeSettings({
+      homePage: `https://a.example/${'x'.repeat(2100)}`,
+      session: {
+        urls: ['https://a.example/', 'https://b.example/'],
+        active: 0,
+        groups: [{ name: 'G', color: 'blue', collapsed: false, tabs: [0, 0, 1, 1] }],
+      },
+    });
+    assert.equal(sanitized.homePage, '');
+    assert.deepEqual(sanitized.session.groups[0].tabs, [0, 1]);
+
+    // Corrupt settings.json is backed up to settings.json.corrupt instead of silently lost.
+    fs.writeFileSync(settingsPath, '{not valid json', 'utf8');
+    const corrupt = new Settings(settingsPath);
+    corrupt.load();
+    assert.equal(fs.readFileSync(`${settingsPath}.corrupt`, 'utf8'), '{not valid json');
+
+    // History.importEntries deduplicates intra-backup duplicates and returns the actually retained count.
+    const history = new History(path.join(dir, 'history.json'), { max: 2 });
+    const retained = history.importEntries([
+      visit('https://a.example/', 100, 'A'),
+      visit('https://a.example/', 100, 'A dup'),
+      visit('https://b.example/', 200, 'B'),
+      visit('https://c.example/', 300, 'C'),
+    ]);
+    assert.equal(retained, 2);
+    assert.deepEqual(history.entries.map((e) => e.url), ['https://b.example/', 'https://c.example/']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

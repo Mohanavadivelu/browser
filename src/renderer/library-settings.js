@@ -141,6 +141,7 @@ function restoredText(done) {
 let speechSettings = null;
 let previewContext = null;
 let previewSource = null;
+let previewSeq = 0;
 const voiceGroups = ['American English', 'British English'];
 
 function speechModelText(model) {
@@ -173,24 +174,39 @@ function renderSpeechModel(model) {
 }
 
 async function previewVoice(id, name) {
+  const seq = ++previewSeq;
   const note = $('speechPreviewNote');
   note.hidden = false;
   note.textContent = `Preparing ${name}…`;
-  const result = await api.settings.speechPreview(id);
-  if (!result.ok) {
-    note.textContent = result.reason === 'missing' ? 'Download the natural voices first to hear them.' : `${name} could not be played${result.message ? `: ${result.message}` : '.'}`;
+  let result;
+  try {
+    result = await api.settings.speechPreview(id);
+  } catch {
+    if (seq === previewSeq) note.textContent = `${name} could not be played.`;
+    return;
+  }
+  if (seq !== previewSeq) return;
+  if (!result?.ok || !result.samples?.length) {
+    note.textContent = result?.reason === 'missing' ? 'Download the natural voices first to hear them.' : `${name} could not be played${result?.message ? `: ${result.message}` : '.'}`;
     return;
   }
   previewContext ??= new AudioContext();
-  previewSource?.stop();
+  if (previewSource) {
+    try { previewSource.stop(); } catch {}
+    previewSource = null;
+  }
   const buffer = previewContext.createBuffer(1, result.samples.length, result.sampleRate);
   buffer.copyToChannel(result.samples, 0);
-  previewSource = previewContext.createBufferSource();
-  previewSource.buffer = buffer;
-  previewSource.connect(previewContext.destination);
-  previewSource.start();
+  const source = previewContext.createBufferSource();
+  source.buffer = buffer;
+  source.connect(previewContext.destination);
+  previewSource = source;
+  source.start();
   note.textContent = `Playing ${name}.`;
-  previewSource.onended = () => { note.hidden = true; };
+  source.onended = () => {
+    if (previewSource === source) previewSource = null;
+    if (seq === previewSeq) note.hidden = true;
+  };
 }
 
 function renderSpeech(settings) {

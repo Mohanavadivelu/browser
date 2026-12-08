@@ -58,13 +58,18 @@ function sanitizeSites(raw) {
   return [...new Set(sites)].slice(0, MAX_ALLOWED_SITES);
 }
 
+const FORBIDDEN_HOST_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function sanitizeZoom(raw) {
   const zoom = {};
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return zoom;
-  for (const [host, factor] of Object.entries(raw)) {
-    if (Object.keys(zoom).length >= MAX_ZOOM_SITES) break;
-    if (host.length > 253 || typeof factor !== 'number' || !Number.isFinite(factor)) continue;
+  let count = 0;
+  for (const [rawHost, factor] of Object.entries(raw)) {
+    if (count >= MAX_ZOOM_SITES) break;
+    const host = rawHost.toLowerCase();
+    if (FORBIDDEN_HOST_KEYS.has(host) || !HOST_NAME.test(host) || typeof factor !== 'number' || !Number.isFinite(factor)) continue;
     if (factor < ZOOM_RANGE[0] || factor > ZOOM_RANGE[1] || factor === 1) continue;
+    if (!Object.hasOwn(zoom, host)) count += 1;
     zoom[host] = factor;
   }
   return zoom;
@@ -88,9 +93,14 @@ function sanitizeSession(raw) {
   const groups = [];
   for (const group of Array.isArray(raw?.groups) ? raw.groups.slice(0, MAX_GROUPS) : []) {
     if (group === null || typeof group !== 'object' || !Array.isArray(group.tabs)) continue;
-    const tabs = group.tabs.map((index) => placeOf.get(index)).filter((place) => place !== undefined && !taken.has(place));
+    const tabs = [];
+    for (const index of group.tabs) {
+      const place = placeOf.get(index);
+      if (place === undefined || taken.has(place)) continue;
+      taken.add(place);
+      tabs.push(place);
+    }
     if (tabs.length === 0) continue;
-    for (const place of tabs) taken.add(place);
     groups.push({
       name: typeof group.name === 'string' ? group.name.slice(0, 60) : '',
       color: GROUP_COLORS.includes(group.color) ? group.color : 'grey',
@@ -120,7 +130,7 @@ function sanitizeSettings(raw) {
     recordingFolder: typeof source.recordingFolder === 'string' && path.isAbsolute(source.recordingFolder)
       ? source.recordingFolder
       : null,
-    homePage: typeof source.homePage === 'string' && isAllowedUrl(source.homePage.trim())
+    homePage: typeof source.homePage === 'string' && source.homePage.trim().length <= 2048 && isAllowedUrl(source.homePage.trim())
       ? new URL(source.homePage.trim()).href
       : '',
     searchEngine: Object.hasOwn(SEARCH_ENGINES, source.searchEngine) ? source.searchEngine : DEFAULT_ENGINE,
@@ -200,7 +210,11 @@ class Settings {
   load() {
     try {
       this.data = sanitizeSettings(JSON.parse(fs.readFileSync(this.filePath, 'utf8')));
-    } catch {
+    } catch (error) {
+      if (error && error.code !== 'ENOENT') {
+        console.error(`Could not load settings (${error.message}); backing up corrupt file.`);
+        try { fs.copyFileSync(this.filePath, `${this.filePath}.corrupt`); } catch {}
+      }
       this.data = sanitizeSettings(null);
     }
     return this.data;
