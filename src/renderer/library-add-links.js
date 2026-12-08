@@ -8,6 +8,7 @@ let addChecked = []; // what the main process said about each link
 let addSeq = 0;
 let addTimer = null;
 let addFolderPath = '';
+let addingLinks = false;
 
 function addSelected() {
   return addChecked.filter((link, index) => link.ok && $('addResults').children[index]?.querySelector('input')?.checked);
@@ -30,7 +31,8 @@ function nextTimeOfDay(value) {
 function updateAddForm() {
   const selected = addSelected();
   const mode = addStartMode();
-  $('addConfirm').disabled = selected.length === 0 || !addFolderPath;
+  const validAt = mode !== 'at' || nextTimeOfDay($('addStartAt').value) > 0;
+  $('addConfirm').disabled = addingLinks || selected.length === 0 || !addFolderPath || !validAt;
   $('addConfirm').textContent = selected.length > 0 ? `Add ${selected.length} download${selected.length === 1 ? '' : 's'}` : 'Add downloads';
   $('addStartAt').disabled = mode !== 'at';
   const notes = {
@@ -104,19 +106,31 @@ async function openAddLinks() {
 }
 
 async function confirmAddLinks() {
+  if (addingLinks) return;
   const links = addSelected().map((link) => ({ url: link.url, filename: link.name, total: link.size || 0 }));
   if (links.length === 0) return;
   const mode = addStartMode();
   const request = { links, saveDir: addFolderPath, start: mode };
-  if (mode === 'at') request.startAt = nextTimeOfDay($('addStartAt').value);
-  if (links.length === 1 && $('addChecksum').value.trim()) request.checksum = $('addChecksum').value.trim();
-  const result = await api.downloads.addLinks(request);
-  if (!result.ok) {
-    $('addMessage').textContent = result.reason === 'folder' ? 'That folder can’t be used. Choose another.' : 'Nothing could be added.';
-    $('addMessage').hidden = false;
-    return;
+  if (mode === 'at') {
+    const at = nextTimeOfDay($('addStartAt').value);
+    if (!at) return;
+    request.startAt = at;
   }
-  $('addDialog').close();
+  if (links.length === 1 && $('addChecksum').value.trim()) request.checksum = $('addChecksum').value.trim();
+  addingLinks = true;
+  updateAddForm();
+  try {
+    const result = await api.downloads.addLinks(request);
+    if (!result.ok) {
+      $('addMessage').textContent = result.reason === 'folder' ? 'That folder can’t be used. Choose another.' : 'Nothing could be added.';
+      $('addMessage').hidden = false;
+      return;
+    }
+    $('addDialog').close();
+  } finally {
+    addingLinks = false;
+    updateAddForm();
+  }
 }
 
 function bindAddLinks() {

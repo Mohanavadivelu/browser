@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const { EventEmitter } = require('node:events');
+const { isAllowedUrl } = require('./security/navigation');
 
 // Downloads one file over several connections at once, each asking the server for its own part
 // (a Range request), into a temporary file next to the real one that is renamed when the last
@@ -18,30 +19,47 @@ const MAX_PARTS = 32;
 const MAX_ATTEMPTS = 5;
 const UPDATE_EVERY_MS = 250;
 const SPEED_WINDOW_MS = 2000;
+const PROBE_TIMEOUT_MS = 10_000;
+const READ_TIMEOUT_MS = 30_000;
+const FATAL_FS_CODES = new Set(['ENOSPC', 'EACCES', 'EPERM', 'EROFS']);
 
 class ServerChanged extends Error {}
 
-// Whether a reply is a byte range of the same file: 206, no compression, the expected start,
-// size and (when one is known) version tag.
-function checkRange(response, { from, total, etag }) {
+const isStrongEtag = (etag) => typeof etag === 'string' && etag.length > 0 && !etag.startsWith('W/') && !etag.startsWith('w/');
+const ifRangeHeader = ({ etag, lastModified }) => (isStrongEtag(etag) ? etag : (lastModified || ''));
+
+// Whether a reply is a byte range of the same file: 206, allowed final URL, no compression,
+// the expected start, size and (when known) strong ETag or Last-Modified.
+function checkRange(response, { from, total, etag, lastModified } = {}) {
   if (response.status !== 206) return false;
+  if (response.url && !isAllowedUrl(response.url)) return false;
   const encoding = (response.headers.get('content-encoding') ?? 'identity').toLowerCase();
   if (encoding !== 'identity') return false;
   const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
   if (!range || Number(range[1]) !== from || Number(range[3]) !== total) return false;
   const tag = response.headers.get('etag');
-  return !etag || !tag || tag === etag;
+  if (isStrongEtag(etag) && tag) return tag === etag;
+  const lm = response.headers.get('last-modified');
+  if (!isStrongEtag(etag) && lastModified && lm) return lm === lastModified;
+  return true;
 }
 
 // Asks for the first byte only. True when the server can serve this file in parts.
-async function probeRanges(fetch, { url, total, etag }) {
+async function probeRanges(fetch, { url, total, etag, lastModified }) {
+  if (!isAllowedUrl(url)) return false;
   const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  timer.unref?.();
+  const headers = { Range: 'bytes=0-0' };
+  const ifRange = ifRangeHeader({ etag, lastModified });
+  if (ifRange) headers['If-Range'] = ifRange;
   try {
-    const response = await fetch(url, { headers: { Range: 'bytes=0-0' }, cache: 'no-store', signal: controller.signal });
-    return checkRange(response, { from: 0, total, etag });
+    const response = await fetch(url, { headers, cache: 'no-store', signal: controller.signal });
+    return checkRange(response, { from: 0, total, etag, lastModified });
   } catch {
     return false;
   } finally {
+    clearTimeout(timer);
     controller.abort();
   }
 }
@@ -62,7 +80,8 @@ class RateLimiter {
     if (!limit) {
       this.tokens = 0;
     } else {
-      this.tokens = Math.min(limit / 4, this.tokens + ((now - this.at) / 1000) * limit);
+      const elapsed = Math.max(0, now - this.at);
+      this.tokens = Math.min(limit / 4, Math.max(-limit * 5, this.tokens + (elapsed / 1000) * limit));
     }
     this.at = now;
     return limit;
@@ -70,7 +89,8 @@ class RateLimiter {
 
   // Counts bytes that came in some other way (a download Chromium handles).
   consume(bytes) {
-    if (this.refill()) this.tokens -= bytes;
+    const limit = this.refill();
+    if (limit) this.tokens = Math.max(-limit * 5, this.tokens - bytes);
   }
 
   get overBudget() {
@@ -80,7 +100,7 @@ class RateLimiter {
   async take(bytes) {
     const limit = this.refill();
     if (!limit) return;
-    this.tokens -= bytes;
+    this.tokens = Math.max(-limit * 5, this.tokens - bytes);
     if (this.tokens < 0) await new Promise((resolve) => setTimeout(resolve, Math.min(5000, (-this.tokens / limit) * 1000)));
   }
 }
@@ -153,7 +173,7 @@ class SegmentedDownload extends EventEmitter {
     if (this.state !== 'progressing' || !this.paused) return;
     this.paused = false;
     const run = ++this.run;
-    this.open()
+    this.open(run)
       .then(() => { if (run === this.run) this.fill(run); })
       .catch((error) => this.fail(error, run));
     this.update(true);
@@ -167,7 +187,7 @@ class SegmentedDownload extends EventEmitter {
   }
 
   cancel() {
-    if (this.state === 'completed' || this.state === 'cancelled') return;
+    if (this.state === 'completed' || this.state === 'cancelled' || this.finishing) return;
     this.stopWorkers();
     this.state = 'cancelled';
     // Windows can't delete a file that is still open.
@@ -187,8 +207,9 @@ class SegmentedDownload extends EventEmitter {
   }
 
   // ---------- The file ----------
-  async open() {
-    if (this.handle) return;
+  async open(run) {
+    await this.closing;
+    if (run !== this.run || this.handle) return;
     let exists = false;
     try {
       exists = fs.statSync(this.tempPath).size === this.total;
@@ -197,8 +218,18 @@ class SegmentedDownload extends EventEmitter {
     }
     // Parts saved without their file start over.
     if (!exists) for (const part of this.parts) part.pos = part.start;
-    this.handle = await fs.promises.open(this.tempPath, exists ? 'r+' : 'w+');
-    if (!exists) await this.handle.truncate(this.total);
+    const handle = await fs.promises.open(this.tempPath, exists ? 'r+' : 'w+');
+    try {
+      if (!exists) await handle.truncate(this.total);
+    } catch (error) {
+      await handle.close().catch(() => {});
+      throw error;
+    }
+    if (run !== this.run) {
+      await handle.close().catch(() => {});
+      return;
+    }
+    this.handle = handle;
   }
 
   async closeFile() {
@@ -245,7 +276,7 @@ class SegmentedDownload extends EventEmitter {
         break;
       } catch (error) {
         if (run !== this.run) return;
-        if (error instanceof ServerChanged || attempt >= MAX_ATTEMPTS) {
+        if (error instanceof ServerChanged || FATAL_FS_CODES.has(error?.code) || attempt >= MAX_ATTEMPTS) {
           part.active = false;
           this.fail(error, run);
           return;
@@ -262,19 +293,27 @@ class SegmentedDownload extends EventEmitter {
     if (part.pos > part.end) return;
     const controller = new AbortController();
     part.controller = controller;
+    let idleTimer = null;
+    const armTimeout = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => controller.abort(), READ_TIMEOUT_MS);
+      idleTimer.unref?.();
+    };
     const headers = { Range: `bytes=${part.pos}-${part.end}` };
-    // The rest of the file only if it hasn't changed since the first part; otherwise the server
-    // sends the whole file (200), and the download starts over.
-    if (this.etag || this.lastModified) headers['If-Range'] = this.etag || this.lastModified;
-    const response = await this.fetch(this.url, { headers, cache: 'no-store', signal: controller.signal });
-    if (run !== this.run) return;
-    if (!checkRange(response, { from: part.pos, total: this.total, etag: this.etag })) {
-      controller.abort();
-      throw new ServerChanged(`The server sent ${response.status} instead of the part asked for`);
-    }
-    const reader = response.body.getReader();
+    // Strong ETag or Last-Modified in If-Range (RFC 9110 forbids weak ETags in If-Range).
+    const ifRange = ifRangeHeader({ etag: this.etag, lastModified: this.lastModified });
+    if (ifRange) headers['If-Range'] = ifRange;
     try {
+      armTimeout();
+      const response = await this.fetch(this.url, { headers, cache: 'no-store', signal: controller.signal });
+      if (run !== this.run) return;
+      if (!checkRange(response, { from: part.pos, total: this.total, etag: this.etag, lastModified: this.lastModified })) {
+        controller.abort();
+        throw new ServerChanged(`The server sent ${response.status} instead of the part asked for`);
+      }
+      const reader = response.body.getReader();
       while (part.pos <= part.end) {
+        armTimeout();
         const { done, value } = await reader.read();
         if (run !== this.run) return;
         if (done) {
@@ -286,12 +325,14 @@ class SegmentedDownload extends EventEmitter {
         if (bytes <= 0) break;
         await this.limiter.take(bytes);
         if (run !== this.run || !this.handle) return;
-        await this.handle.write(value, 0, bytes, part.pos);
-        part.pos += bytes;
-        this.samples.push([this.now(), bytes]);
+        const { bytesWritten } = await this.handle.write(value, 0, bytes, part.pos);
+        if (bytesWritten !== bytes) throw Object.assign(new Error('Short write to download file'), { code: 'ENOSPC' });
+        part.pos += bytesWritten;
+        this.samples.push([this.now(), bytesWritten]);
         this.update();
       }
     } finally {
+      clearTimeout(idleTimer);
       controller.abort();
     }
   }
@@ -301,6 +342,10 @@ class SegmentedDownload extends EventEmitter {
     this.finishing = true;
     try {
       await this.closeFile();
+      if (run !== this.run || this.state !== 'progressing') {
+        this.finishing = false;
+        return;
+      }
       fs.rmSync(this.savePath, { force: true });
       fs.renameSync(this.tempPath, this.savePath);
       this.state = 'completed';

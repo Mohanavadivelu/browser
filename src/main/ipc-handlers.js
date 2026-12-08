@@ -601,9 +601,10 @@ function registerIpcHandlers(ipc, ctx) {
   });
   ipc.handle('videos:save', TOOLBAR, listIndex, (_e, index) => {
     const tab = tabs.active;
-    const video = tab?.kind === 'web' ? videoFinder.list(tab.id)[index] : null;
+    const contents = tab?.view?.webContents;
+    const video = tab?.kind === 'web' && isLive(contents) ? videoFinder.list(tab.id)[index] : null;
     if (video?.kind !== 'file' || !isAllowedUrl(video.url)) return false;
-    saveMedia(tab.view.webContents, video.url, 'video');
+    saveMedia(contents, video.url, 'video');
     return true;
   });
 

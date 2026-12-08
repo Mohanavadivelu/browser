@@ -293,3 +293,46 @@ test('downloads are marked as coming from the internet, or not, on Windows', { s
   assert.throws(() => fs.readFileSync(`${file}:Zone.Identifier`));
   assert.equal(setInternetMark(file, true, 'linux'), false);
 });
+
+test('sanitizeParts requires contiguous coverage, RateLimiter clamps backward clocks, and checkRange validates Last-Modified & final URL', async () => {
+  const { checkRange } = require('../../src/main/segmented-download');
+  const { classifyVideos, VideoFinder } = require('../../src/main/page-videos');
+  const base = { filename: 'f.bin', url: 'https://ok.example/f.bin', path: 'C:\\dl\\f.bin', total: 100 };
+  // Gap (missing 50..59) and overlap (0..60 + 50..99) must be rejected.
+  assert.equal(sanitizeEntry({ ...base, parts: [[0, 49, 0], [60, 99, 60]] }).parts, null);
+  assert.equal(sanitizeEntry({ ...base, parts: [[0, 60, 0], [50, 99, 50]] }).parts, null);
+
+  let clock = 10_000;
+  const limiter = new RateLimiter(() => 1000, () => clock);
+  limiter.consume(500);
+  clock = 5_000; // system clock jumped backward
+  limiter.refill();
+  assert.equal(limiter.tokens, -500);
+
+  // Weak ETag falls back to Last-Modified; non-http response URL is rejected.
+  const okResp = { status: 206, url: 'https://ok.example/f.bin', headers: new Headers({ 'content-range': 'bytes 0-0/100', 'last-modified': 'Mon, 01 Jan 2024 00:00:00 GMT' }) };
+  assert.equal(checkRange(okResp, { from: 0, total: 100, etag: 'W/"1"', lastModified: 'Mon, 01 Jan 2024 00:00:00 GMT' }), true);
+  assert.equal(checkRange(okResp, { from: 0, total: 100, etag: 'W/"1"', lastModified: 'Tue, 02 Jan 2024 00:00:00 GMT' }), false);
+  assert.equal(checkRange({ ...okResp, url: 'file:///C:/secret' }, { from: 0, total: 100 }), false);
+
+  // VideoFinder drops dangerous extensions and ignores stale scan results across navigation.
+  const vids = classifyVideos([{ src: 'https://a.example/clip.mp4' }, { src: 'https://a.example/payload.exe' }]);
+  assert.deepEqual(vids.map((v) => v.name), ['clip.mp4']);
+  let resolveScan;
+  const contents = new EventEmitter();
+  let currentUrl = 'https://a.example/1';
+  Object.assign(contents, {
+    isDestroyed: () => false,
+    getURL: () => currentUrl,
+    executeJavaScriptInIsolatedWorld: () => new Promise((r) => { resolveScan = r; }),
+  });
+  const finder = new VideoFinder();
+  const tab = { id: 1, view: { webContents: contents } };
+  finder.watch(tab);
+  const scanPromise = finder.scan(tab);
+  currentUrl = 'https://b.example/2';
+  contents.emit('did-navigate');
+  resolveScan([{ src: 'https://a.example/old.mp4' }]);
+  await scanPromise;
+  assert.deepEqual(finder.list(1), []);
+});

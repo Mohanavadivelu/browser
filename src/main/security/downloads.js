@@ -63,7 +63,7 @@ function guardDownload(item, { onBlocked, onStart, autoSaveDir, saveName, defaul
   const preset = item.getSavePath() || presetPath?.(item) || '';
   if (isDangerousFile(filename) || (preset && isDangerousFile(preset))) {
     item.cancel();
-    onBlocked?.(preset ? path.win32.basename(preset) : filename);
+    onBlocked?.(preset ? path.win32.basename(preset) : filename, item);
     return false;
   }
   if (preset) {

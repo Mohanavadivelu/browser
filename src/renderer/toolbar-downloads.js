@@ -134,7 +134,11 @@ function drawDownloads() {
   $('downloadsSummary').textContent = summary.join(' · ');
   const list = $('downloadsItems');
   // Rebuilt only when what is shown changed, so a button is not swapped under the pointer.
-  const key = JSON.stringify(brief.items.map((entry) => [entry.id, entry.state, entry.missing, Math.floor((entry.received / (entry.total || 1)) * 200), entry.speed > 0 ? Math.round(Math.log2(entry.speed)) : 0]));
+  const key = JSON.stringify(brief.items.map((entry) => [
+    entry.id, entry.state, entry.missing,
+    entry.total > 0 ? Math.floor((entry.received / entry.total) * 200) : Math.floor(entry.received / 65536),
+    entry.speed > 0 ? Math.round(Math.log2(entry.speed)) : 0,
+  ]));
   if (list.dataset.key !== key) {
     list.dataset.key = key;
     list.replaceChildren(...(brief.items.length ? brief.items.map(downloadPanelRow) : [element('li', 'dl-empty', 'Nothing downloaded yet.')]));
@@ -298,6 +302,10 @@ for (const [panel, close, anchor] of [['downloadsPanel', closeDownloads, 'downlo
 document.addEventListener('mousedown', (event) => {
   if (downloadsOpen && !$('downloadsPanel').contains(event.target) && !$('downloads').contains(event.target)) closeDownloads();
   if (videosOpen && !$('videosPanel').contains(event.target) && !$('videos').contains(event.target)) closeVideos();
+});
+window.addEventListener('blur', () => {
+  closeDownloads();
+  closeVideos();
 });
 api.onDownloadsBrief(showDownloadsBrief);
 api.downloads.brief().then(showDownloadsBrief);

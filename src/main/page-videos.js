@@ -1,6 +1,7 @@
 'use strict';
 
 const { isAllowedUrl } = require('./security/navigation');
+const { isDangerousFile } = require('./security/downloads');
 
 // A world of its own for the scan, apart from the page's scripts (which cannot change what it
 // reads or see that it ran). Its number only has to differ from Electron's main world (0).
@@ -44,12 +45,14 @@ function classifyVideos(raw) {
     const src = video.src;
     const kind = video.protected === true ? 'protected' : src.startsWith('blob:') ? 'streamed' : isAllowedUrl(src) ? 'file' : null;
     if (!kind || (kind === 'file' && seen.has(src))) continue;
+    const name = kind === 'file' ? nameFromUrl(src) : '';
+    if (kind === 'file' && isDangerousFile(name)) continue;
     if (kind === 'file') seen.add(src);
     const number = (value, max) => (Number.isFinite(value) && value > 0 && value < max ? Math.round(value) : 0);
     videos.push({
       kind,
       url: kind === 'file' ? src : '',
-      name: kind === 'file' ? nameFromUrl(src) : '',
+      name,
       title: typeof video.title === 'string' ? video.title.slice(0, 200) : '',
       width: number(video.width, 100_000),
       height: number(video.height, 100_000),
@@ -66,6 +69,7 @@ class VideoFinder {
     this.onChange = onChange;
     this.found = new Map(); // tab id -> videos
     this.timers = new Map();
+    this.gen = new Map();
   }
 
   watch(tab) {
@@ -73,10 +77,16 @@ class VideoFinder {
     const soon = () => this.schedule(tab);
     contents.on('did-stop-loading', soon);
     contents.on('media-started-playing', soon);
-    contents.on('did-navigate', () => this.set(tab.id, []));
+    contents.on('did-navigate', () => {
+      clearTimeout(this.timers.get(tab.id));
+      this.timers.delete(tab.id);
+      this.gen.set(tab.id, (this.gen.get(tab.id) ?? 0) + 1);
+      this.set(tab.id, []);
+    });
     contents.once('destroyed', () => {
       clearTimeout(this.timers.get(tab.id));
       this.timers.delete(tab.id);
+      this.gen.delete(tab.id);
       this.found.delete(tab.id);
     });
   }
@@ -92,10 +102,12 @@ class VideoFinder {
   }
 
   async scan(tab) {
-    const contents = tab.view.webContents;
+    const contents = tab.view?.webContents;
     if (!contents || contents.isDestroyed()) return [];
+    const gen = this.gen.get(tab.id) ?? 0;
+    const pageUrl = contents.getURL?.() ?? '';
     const raw = await contents.executeJavaScriptInIsolatedWorld(SCAN_WORLD, [{ code: SCAN_CODE }]);
-    if (contents.isDestroyed()) return [];
+    if (contents.isDestroyed() || (this.gen.get(tab.id) ?? 0) !== gen || (contents.getURL?.() ?? '') !== pageUrl) return this.list(tab.id);
     const videos = classifyVideos(raw);
     this.set(tab.id, videos);
     return videos;

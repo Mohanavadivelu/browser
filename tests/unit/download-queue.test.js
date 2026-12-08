@@ -253,3 +253,48 @@ test('links are checked for size, resuming and what they are, before anything do
   ]);
   server.close();
 });
+
+test('pauseAll pauses queued addLinks without starting them, move(id,id) is a no-op, resumeAll respects maxActive, and user pause does not trigger WhenDone', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const started = [];
+  const dir = tempDir();
+  const manager = new DownloadManager({ maxActive: () => 1, startDownload: (url) => started.push(url) });
+  const runs = [];
+  const whenDone = new WhenDone({ downloads: manager, run: (action) => runs.push(action), countdownMs: 1000 });
+  const [a, b, c] = manager.addLinks({ links: links('a.zip', 'b.zip', 'c.zip'), saveDir: dir, start: 'queue' });
+  whenDone.set('shutdown');
+  assert.deepEqual(started, ['https://files.example/a.zip']);
+  assert.equal(manager.move(b, b), true);
+  assert.deepEqual(manager.queue().map(({ entry }) => entry.id), [b, c]);
+
+  // pauseAll must pause a, b, c without pumping b or c into startDownload, and must not trigger shutdown.
+  assert.equal(manager.pauseAll(), 3);
+  assert.deepEqual(started, ['https://files.example/a.zip']);
+  assert.equal(whenDone.state().endsAt, 0);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(runs, []);
+
+  // resumeAll respects maxActive=1 (starts 1, queues the remaining 2).
+  assert.equal(manager.resumeAll(), 1);
+  assert.equal(manager.activeCount(), 1);
+  assert.equal(manager.queue().length, 2);
+});
+
+test('link-check parses RFC 5987 language tags, ignores x-filename, rejects bad redirects, and treats bytes 0-0/* as unknown size', async () => {
+  assert.equal(filenameFrom('https://a.example/x', "attachment; filename*=UTF-8'en'hello%20world.pdf"), 'hello world.pdf');
+  assert.equal(filenameFrom('https://a.example/real.zip', 'attachment; x-filename="fake.zip"'), 'real.zip');
+  const unknownRangeFetch = async () => new Response('x', {
+    status: 206,
+    headers: { 'content-range': 'bytes 0-0/*', 'content-length': '1' },
+  });
+  const unknown = await checkLink(unknownRangeFetch, 'https://a.example/stream.bin');
+  assert.deepEqual(unknown, { url: 'https://a.example/stream.bin', ok: true, name: 'stream.bin', size: 0, resumable: false });
+
+  const badRedirectFetch = async () => ({
+    url: 'file:///C:/secret.txt',
+    status: 200,
+    headers: new Headers({ 'content-length': '10' }),
+  });
+  const bad = await checkLink(badRedirectFetch, 'https://a.example/redir');
+  assert.equal(bad.ok, false);
+});

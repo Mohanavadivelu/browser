@@ -287,8 +287,9 @@ function buildDownloadRow(entry) {
   node.dataset.id = String(entry.id);
   const top = element('div', 'dl-top');
   if (entry.state === 'queued') top.append(queueHandle(entry, node));
-  top.append(element('div', `dl-icon ${downloadIconName(entry)}`));
-  top.firstChild.append(downloadIcon(downloadIconName(entry)));
+  const iconBox = element('div', `dl-icon ${downloadIconName(entry)}`);
+  iconBox.append(downloadIcon(downloadIconName(entry)));
+  top.append(iconBox);
   const main = element('div', 'main');
   const name = element('div', 'name', entry.filename);
   name.title = entry.filename;
@@ -343,6 +344,7 @@ function queueHandle(entry, node) {
     pendingFocus = entry.id;
   });
   handle.addEventListener('mousedown', () => { node.draggable = true; });
+  handle.addEventListener('mouseup', () => { node.draggable = false; });
   node.addEventListener('dragstart', (event) => {
     draggedDownload = entry.id;
     event.dataTransfer.effectAllowed = 'move';

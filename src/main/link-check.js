@@ -16,8 +16,13 @@ function parseLinks(text) {
   const seen = new Set();
   const links = [];
   for (const word of String(text ?? '').split(/\s+/)) {
-    if (!word || seen.has(word)) continue;
-    seen.add(word);
+    if (!word) continue;
+    let key = word;
+    try {
+      key = new URL(word).href;
+    } catch {}
+    if (seen.has(key)) continue;
+    seen.add(key);
     links.push(word);
     if (links.length >= MAX_LINKS) break;
   }
@@ -27,8 +32,8 @@ function parseLinks(text) {
 // The file name a server gives (Content-Disposition), else the last part of the address.
 function filenameFrom(url, disposition) {
   const header = disposition ?? '';
-  const encoded = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(header);
-  const plain = /filename\s*=\s*"([^"]*)"|filename\s*=\s*([^;]+)/.exec(header);
+  const encoded = /(?:^|;)\s*filename\*\s*=\s*(?:UTF-8|utf-8)'[^']*'([^;]+)/.exec(header);
+  const plain = /(?:^|;)\s*filename\s*=\s*(?:"([^"]*)"|([^;\s]+))/.exec(header);
   let name = '';
   try {
     if (encoded) name = decodeURIComponent(encoded[1].trim());
@@ -52,13 +57,21 @@ async function checkLink(fetch, url) {
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
+  timer.unref?.();
   try {
     const response = await fetch(url, { headers: { Range: 'bytes=0-0' }, cache: 'no-store', signal: controller.signal });
+    if (response.url && !isAllowedUrl(response.url)) {
+      return { url, ok: false, reason: 'Redirected to an unsupported address' };
+    }
     if (response.status >= 400) return { url, ok: false, reason: `The server answered ${response.status}` };
     const name = filenameFrom(response.url || url, response.headers.get('content-disposition'));
-    const range = /\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
-    const resumable = response.status === 206 && Boolean(range);
-    const size = resumable ? Number(range[1]) : Number(response.headers.get('content-length')) || 0;
+    const range = /^bytes\s+\d+-\d+\/(\d+|\*)$/i.exec(response.headers.get('content-range') ?? '');
+    const resumable = response.status === 206 && Boolean(range) && range[1] !== '*';
+    const size = resumable
+      ? Number(range[1])
+      : response.status === 206
+        ? 0
+        : Number(response.headers.get('content-length')) || 0;
     const type = (response.headers.get('content-type') ?? '').toLowerCase();
     if (type.startsWith('text/html') && !response.headers.get('content-disposition')) {
       return { url, ok: false, name, reason: 'This is a web page, not a file' };

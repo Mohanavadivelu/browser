@@ -481,7 +481,8 @@ async function start(options = {}) {
   const edit = (contents) => (name) => { if (EDIT_COMMANDS.has(name)) contents[name](); };
   // A saved video or sound is marked as one on the Downloads page.
   const saveMedia = (contents, url, kind) => {
-    downloads.expect(url, { kind });
+    const isPrivate = Boolean(findTabByContents(contents)?.isPrivate);
+    downloads.expect(url, { kind, isPrivate });
     contents.downloadURL(url);
   };
   tabs.on('created', (tab) => {
@@ -544,11 +545,16 @@ async function start(options = {}) {
   // Sleep or shut down once downloads finish. Tests pass their own `powerAction`.
   const runPowerAction = options.powerAction ?? ((action) => {
     const { execFile } = require('node:child_process');
+    const systemRoot = process.env.SystemRoot || 'C:\\Windows';
     const quiet = { windowsHide: true };
-    if (action === 'shutdown') execFile('shutdown.exe', ['/s', '/t', '0'], quiet);
-    else if (action === 'sleep') {
-      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        "Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)"], quiet);
+    const onDone = (error) => {
+      if (error) notify(`Could not ${action === 'sleep' ? 'put the computer to sleep' : 'shut down the computer'}.`, 'error');
+    };
+    if (action === 'shutdown') {
+      execFile(path.join(systemRoot, 'System32', 'shutdown.exe'), ['/s', '/t', '0'], quiet, onDone);
+    } else if (action === 'sleep') {
+      execFile(path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command',
+        "Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)"], quiet, onDone);
     }
   });
   const whenDone = new WhenDone({ downloads, run: runPowerAction, notify: (text, kind) => notify(text, kind), countdownMs: options.whenDoneCountdownMs });
@@ -879,6 +885,7 @@ async function start(options = {}) {
     clearTimeout(sessionTimer);
     clearTimeout(pinnedTimer);
     clearTimeout(downloadTimer);
+    whenDone.cancelCountdown();
     recording.dispose();
     idle?.dispose();
     if (!options.skipSingleInstanceLock) app.off('second-instance', onSecondInstance);

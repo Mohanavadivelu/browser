@@ -54,7 +54,10 @@ function createSessionSetup(ctx) {
     // Downloads from private tabs are listed while the browser runs, but never saved.
     const isPrivate = kind === 'private';
     attachDownloadPolicy(ses, {
-      onBlocked: (name) => notify(`Blocked download of "${name}": executable files are not allowed.`, 'warning'),
+      onBlocked: (name, item) => {
+        if (item) downloads.markBlocked?.(item, { isPrivate });
+        notify(`Blocked download of "${name}": executable files are not allowed.`, 'warning');
+      },
       onStart: (item) => downloads.track(item, { isPrivate, session: ses }),
       presetPath: (item) => downloads.presetPath(item, { isPrivate }),
       autoSaveDir: ctx.downloadDir,

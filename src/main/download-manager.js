@@ -136,6 +136,14 @@ function sanitizeParts(raw, total) {
     if (start > end || end >= total || pos < start || pos > end + 1) return null;
     parts.push([start, end, pos]);
   }
+  // Verify the saved parts partition [0, total - 1] contiguously with no gaps or overlaps.
+  const sorted = [...parts].sort((a, b) => a[0] - b[0]);
+  let expectedStart = 0;
+  for (const [start, end] of sorted) {
+    if (start !== expectedStart) return null;
+    expectedStart = end + 1;
+  }
+  if (expectedStart !== total) return null;
   return parts;
 }
 
@@ -303,18 +311,33 @@ class DownloadManager extends EventEmitter {
   // and is not written again.
   shutdown() {
     if (this.closed) return;
-    for (const { entry, item } of this.records.values()) {
+    for (const record of this.records.values()) {
+      clearTimeout(record.startTimer);
+      record.startTimer = null;
+      const { entry, item } = record;
       const unfinished = UNFINISHED.has(entry.state) || (entry.state === 'interrupted' && item?.canResume?.());
       if (item?.isMade && UNFINISHED.has(entry.state)) {
         item.abort();
         Object.assign(entry, { state: 'interrupted', error: MADE_CLOSED, speed: 0, finishedAt: this.now() });
         continue;
       }
-      if (!item || !unfinished || entry.isPrivate) continue;
+      if (entry.isPrivate) {
+        if (item && unfinished) {
+          const partPath = item.isSegmented ? item.tempPath : '';
+          item.cancel?.();
+          if (partPath) removeQuietly(partPath);
+        }
+        continue;
+      }
+      if (!item || !unfinished) continue;
       entry.received = item.getReceivedBytes();
       // A download split over connections writes its own file, which Chromium leaves alone.
-      if (item.isSegmented) entry.parts = item.getParts();
-      else if (entry.path && fileSize(entry.path) > 0) entry.kept = keepPartial(entry.path);
+      if (item.isSegmented) {
+        entry.parts = item.getParts();
+        item.stopWorkers?.();
+      } else if (entry.path && fileSize(entry.path) > 0) {
+        entry.kept = keepPartial(entry.path);
+      }
     }
     this.save();
     this.closed = true;
@@ -322,16 +345,46 @@ class DownloadManager extends EventEmitter {
     clearInterval(this.scheduleTimer);
   }
 
-  // Starts the saved downloads that were downloading or waiting when the browser closed.
+  // Starts the saved downloads that were downloading or waiting when the browser closed,
+  // respecting `maxActive()` by queuing any overflow.
   resumeSaved() {
     let resumed = 0;
+    let queued = false;
     for (const record of this.records.values()) {
       if (!record.item && record.wasRunning && record.entry.state === 'paused') {
         record.wasRunning = false;
-        if (this.resume(record.entry.id)) resumed += 1;
+        if (this.activeCount() < this.maxActive()) {
+          if (this.resume(record.entry.id)) resumed += 1;
+        } else {
+          record.entry.state = 'queued';
+          queued = true;
+        }
       }
     }
+    if (queued) this.changed();
     return resumed;
+  }
+
+  // Marks an expected/restoring entry blocked when download policy refuses it before track().
+  markBlocked(item, { isPrivate = false } = {}) {
+    if (!item) return false;
+    const url = firstUrl(item);
+    const key = expectedKey(url, isPrivate);
+    const expected = this.expected.get(key);
+    if (expected) this.expected.delete(key);
+    const savePath = item.getSavePath?.() || '';
+    const restoringId = isPrivate || !savePath ? null : this.restoring.get(savePath);
+    if (restoringId) this.restoring.delete(savePath);
+    const record = this.records.get(restoringId ?? expected?.entryId);
+    if (!record || Boolean(record.entry.isPrivate) !== Boolean(isPrivate)) return false;
+    clearTimeout(record.startTimer);
+    record.startTimer = null;
+    record.entry.state = 'blocked';
+    record.entry.speed = 0;
+    record.entry.finishedAt = this.now();
+    this.changed();
+    this.pump();
+    return true;
   }
 
   // ---------- Downloads starting ----------
@@ -371,8 +424,11 @@ class DownloadManager extends EventEmitter {
 
     if (record) {
       clearTimeout(record.startTimer);
+      record.startTimer = null;
       record.item = item;
       record.started = true;
+      record.counted = undefined;
+      record.userCancelled = false;
       record.session = session;
       record.checkedSplit = false;
       // The name the server gave, now that it is known.
@@ -509,6 +565,8 @@ class DownloadManager extends EventEmitter {
       if (entry.state !== 'blocked') entry.state = state;
       entry.finishedAt = this.now();
       if (entry.state !== 'interrupted') record.item = null;
+      if (entry.state === 'cancelled' && record.userCancelled && this.idle) this.emit('user-stopped');
+      record.userCancelled = false;
       this.changed();
       if (entry.state === 'completed') {
         this.emit('completed', { ...entry });
@@ -678,10 +736,10 @@ class DownloadManager extends EventEmitter {
 
   inNightWindow(now = this.now()) {
     const window = this.nightWindow();
-    if (!window) return true;
+    if (!window || window.from === window.to) return true;
     const date = new Date(now);
     const minutes = date.getHours() * 60 + date.getMinutes();
-    return window.from <= window.to ? minutes >= window.from && minutes < window.to : minutes >= window.from || minutes < window.to;
+    return window.from < window.to ? minutes >= window.from && minutes < window.to : minutes >= window.from || minutes < window.to;
   }
 
   // Looks at waiting downloads every few seconds while some wait for a time.
@@ -696,22 +754,30 @@ class DownloadManager extends EventEmitter {
     }
   }
 
-  startWaiting(record) {
+  armStartTimeout(record) {
     const { entry } = record;
-    if (entry.isPrivate || !this.startDownload) return false;
-    record.started = true; // counts against the limit while Chromium starts it
-    this.expect(entry.url, { entryId: entry.id, savePath: entry.path, saveDir: entry.saveDir, kind: entry.kind });
-    Object.assign(entry, { state: 'progressing', received: 0, speed: 0, finishedAt: 0 });
     clearTimeout(record.startTimer);
     record.startTimer = setTimeout(() => {
+      record.startTimer = null;
       if (record.item || entry.state !== 'progressing') return;
       this.expected.delete(expectedKey(entry.url, entry.isPrivate));
+      if (entry.path) this.restoring.delete(entry.path);
       entry.state = 'interrupted';
       entry.finishedAt = this.now();
       this.changed();
       this.pump();
     }, START_TIMEOUT_MS);
     record.startTimer.unref?.();
+  }
+
+  startWaiting(record) {
+    const { entry } = record;
+    if (entry.isPrivate || !this.startDownload) return false;
+    record.started = true; // counts against the limit while Chromium starts it
+    record.counted = undefined;
+    this.expect(entry.url, { entryId: entry.id, savePath: entry.path, saveDir: entry.saveDir, kind: entry.kind });
+    Object.assign(entry, { state: 'progressing', received: 0, speed: 0, finishedAt: 0 });
+    this.armStartTimeout(record);
     this.startDownload(entry.url);
     return true;
   }
@@ -773,6 +839,7 @@ class DownloadManager extends EventEmitter {
     const queue = this.queue().map(({ entry }) => entry);
     const moving = queue.find((entry) => entry.id === id);
     if (!moving || (beforeId !== null && !queue.some((entry) => entry.id === beforeId))) return false;
+    if (id === beforeId) return true;
     const rest = queue.filter((entry) => entry.id !== id);
     const at = beforeId === null ? rest.length : rest.findIndex((entry) => entry.id === beforeId);
     rest.splice(at, 0, moving);
@@ -822,15 +889,23 @@ class DownloadManager extends EventEmitter {
   }
 
   // ---------- What the pages can do ----------
-  pause(id) {
+  pause(id, { pump = true } = {}) {
     const record = this.records.get(id);
-    if (!record?.item || !['progressing', 'queued'].includes(record.entry.state)) return false;
+    if (!record || !['progressing', 'queued'].includes(record.entry.state)) return false;
+    clearTimeout(record.startTimer);
+    record.startTimer = null;
     record.throttled = false;
-    record.item.pause();
+    if (record.item) {
+      record.item.pause();
+    } else {
+      this.expected.delete(expectedKey(record.entry.url, record.entry.isPrivate));
+      if (record.entry.path) this.restoring.delete(record.entry.path);
+    }
     record.entry.state = 'paused';
     record.entry.speed = 0;
+    if (this.idle) this.emit('user-stopped');
     this.changed();
-    this.pump();
+    if (pump) this.pump();
     return true;
   }
 
@@ -838,7 +913,9 @@ class DownloadManager extends EventEmitter {
   resume(id) {
     const record = this.records.get(id);
     if (!record || !['paused', 'queued'].includes(record.entry.state)) return false;
-    if (!record.item && record.entry.state === 'queued' && record.entry.received === 0) return this.startWaiting(record);
+    if (!record.item && record.entry.received === 0 && (record.entry.state === 'queued' || (record.entry.deferred && !record.entry.path))) {
+      return this.startWaiting(record);
+    }
     if (!record.item) return this.restore(record);
     record.started = true;
     record.item.resume();
@@ -849,13 +926,25 @@ class DownloadManager extends EventEmitter {
 
   pauseAll() {
     let paused = 0;
-    for (const { entry } of [...this.records.values()]) if (['progressing', 'queued'].includes(entry.state) && this.pause(entry.id)) paused += 1;
+    for (const { entry } of [...this.records.values()]) {
+      if (['progressing', 'queued'].includes(entry.state) && this.pause(entry.id, { pump: false })) paused += 1;
+    }
     return paused;
   }
 
   resumeAll() {
     let resumed = 0;
-    for (const { entry } of [...this.records.values()]) if (entry.state === 'paused' && this.resume(entry.id)) resumed += 1;
+    let queued = false;
+    for (const record of [...this.records.values()]) {
+      if (record.entry.state !== 'paused') continue;
+      if (this.activeCount() < this.maxActive()) {
+        if (this.resume(record.entry.id)) resumed += 1;
+      } else {
+        record.entry.state = 'queued';
+        queued = true;
+      }
+    }
+    if (queued) this.changed();
     return resumed;
   }
 
@@ -863,15 +952,21 @@ class DownloadManager extends EventEmitter {
     const record = this.records.get(id);
     if (!record || !UNFINISHED.has(record.entry.state)) return false;
     clearTimeout(record.startTimer);
+    record.startTimer = null;
     if (record.item) {
+      record.userCancelled = true;
       record.item.cancel();
       return true;
     }
+    this.expected.delete(expectedKey(record.entry.url, record.entry.isPrivate));
+    if (record.entry.path) this.restoring.delete(record.entry.path);
     // A saved download that was never resumed: its partial file goes too.
     removeQuietly(partialFileOf(record.entry));
     record.entry.state = 'cancelled';
     record.entry.finishedAt = this.now();
+    if (this.idle) this.emit('user-stopped');
     this.changed();
+    this.pump();
     return true;
   }
 
@@ -897,10 +992,13 @@ class DownloadManager extends EventEmitter {
     const { entry } = record;
     if (entry.isPrivate || entry.made || !this.startDownload) return false;
     record.item = null;
+    record.started = true;
+    record.counted = undefined;
     if (entry.parts) removeQuietly(partialFileOf(entry));
-    this.expect(entry.url, { entryId: entry.id, savePath: entry.path, kind: entry.kind });
+    this.expect(entry.url, { entryId: entry.id, savePath: entry.path, saveDir: entry.saveDir, kind: entry.kind });
     Object.assign(entry, { state: 'progressing', received: 0, speed: 0, finishedAt: 0, parts: null });
     if (entry.checksum) entry.checksum = { ...entry.checksum, result: '' };
+    this.armStartTimeout(record);
     this.changed();
     this.startDownload(entry.url);
     return true;
@@ -925,9 +1023,12 @@ class DownloadManager extends EventEmitter {
     } catch {
       return this.startOver(record);
     }
+    record.started = true;
+    record.counted = undefined;
     entry.received = offset;
     entry.state = 'progressing';
     this.restoring.set(entry.path, entry.id);
+    this.armStartTimeout(record);
     this.changed();
     this.createInterrupted({
       path: entry.path,

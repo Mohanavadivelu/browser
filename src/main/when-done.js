@@ -18,6 +18,13 @@ class WhenDone extends EventEmitter {
     this.sawWork = false;
     this.endsAt = 0;
     this.timer = null;
+    downloads.on('user-stopped', () => {
+      this.sawWork = false;
+      if (this.timer) {
+        this.cancelCountdown();
+        this.emit('change', this.state());
+      }
+    });
     downloads.on('change', () => this.check());
   }
 
