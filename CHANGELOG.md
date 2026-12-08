@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.0
 
 Security hardening and reliability fixes from a full feature-by-feature code review.
 
