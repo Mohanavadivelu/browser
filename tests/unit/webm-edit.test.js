@@ -187,3 +187,23 @@ test('the recordings index keeps markers with the file, and still reads the olde
   again.remove('renamed.webm');
   assert.deepEqual([again.markersOf('renamed.webm'), again.get('renamed.webm')], [[], null]);
 });
+
+test('malformed huge VINT sizes and wide out-of-order clusters do not OOM or crash writeRecording', async () => {
+  const folder = temp();
+  // Crafted EBML header declaring a 1 TB payload in a 16-byte file must be rejected without OOM.
+  const hugeEbml = path.join(folder, 'huge.webm');
+  fs.writeFileSync(hugeEbml, Buffer.from([0x1A, 0x45, 0xDF, 0xA3, 0x01, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]));
+  await assert.rejects(writeRecording(path.join(folder, 'o1.webm'), [{ path: hugeEbml }]), /not a WebM recording/);
+
+  // Cluster with >32767 ms span followed by an earlier timestamp must split clusters cleanly.
+  const wide = Buffer.concat([
+    header(),
+    cluster(0, simpleBlock(1, 0, true, 1), simpleBlock(1, 30000, false, 2)),
+    cluster(5000, simpleBlock(1, 32700, false, 3), simpleBlock(1, -10, false, 4)),
+  ]);
+  const wideFile = saveIndexed(folder, 'wide.webm', wide);
+  const out = path.join(folder, 'wide-out.webm');
+  const res = await writeRecording(out, [{ path: wideFile }]);
+  assert.equal(res.durationMs, 37700);
+  assert.equal(inspect(fs.readFileSync(out)).blocks.length, 4);
+});

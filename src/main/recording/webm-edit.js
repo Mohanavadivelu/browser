@@ -15,6 +15,8 @@ const {
 // recording. Reading and writing are asynchronous, so a large file does not block the browser.
 
 const READ_CHUNK = 1024 * 1024;
+const MAX_HEADER_BYTES = 1024 * 1024;
+const MAX_BLOCK_BYTES = 64 * 1024 * 1024;
 const SEGMENT_UNKNOWN = Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
 // Elements that end a cluster of unknown size when they appear.
 const TOP_LEVEL = new Set([
@@ -23,7 +25,8 @@ const TOP_LEVEL = new Set([
   0x1043A770, // Chapters
   0x1941A469, // Attachments
 ]);
-const TRACK_ENTRY_FIELDS = Object.freeze({ number: ID.TrackNumber, type: ID.TrackType, codec: 0x86 });
+const TRACK_ENTRY_FIELDS = Object.freeze({ number: ID.TrackNumber, type: ID.TrackType, codec: 0x86, codecPrivate: 0x63A2 });
+const ID_TIMECODE_SCALE = 0x2AD7B1;
 const VIDEO = 1;
 // Time left between joined parts, about one video frame, so their frames do not overlap.
 const JOIN_GAP = 33;
@@ -31,18 +34,27 @@ const MAX_RELATIVE = 32767;
 
 // Reads a file forward, a megabyte at a time.
 class FileReader {
-  constructor(handle) {
+  constructor(handle, size) {
     this.handle = handle;
+    this.size = size;
     this.buf = Buffer.alloc(0);
     this.offset = 0; // file offset of buf[0]
     this.eof = false;
   }
 
   static async open(filePath) {
-    return new FileReader(await fs.promises.open(filePath, 'r'));
+    const handle = await fs.promises.open(filePath, 'r');
+    try {
+      const { size } = await handle.stat();
+      return new FileReader(handle, size);
+    } catch (error) {
+      await handle.close().catch(() => {});
+      throw error;
+    }
   }
 
-  async ensure(count) {
+  async ensure(count, maxBytes = MAX_BLOCK_BYTES) {
+    if (!Number.isSafeInteger(count) || count < 0 || count > maxBytes || this.offset + count > this.size) return false;
     while (this.buf.length < count && !this.eof) {
       const chunk = Buffer.alloc(Math.max(READ_CHUNK, count - this.buf.length));
       const { bytesRead } = await this.handle.read(chunk, 0, chunk.length, this.offset + this.buf.length);
@@ -59,16 +71,16 @@ class FileReader {
 
   // The next element's header, or null at the end of the file (or of a cut-off file).
   async header() {
-    await this.ensure(12);
+    await this.ensure(Math.min(12, Math.max(0, this.size - this.offset)));
     const header = this.buf.length ? readElementHeader(this.buf, 0) : null;
     if (!header || header.invalid) return null;
     this.consume(header.dataStart);
     return header;
   }
 
-  // The next `count` bytes, or null if the file ends first.
-  async take(count) {
-    if (!(await this.ensure(count))) return null;
+  // The next `count` bytes, or null if the file ends first or `count` exceeds `maxBytes`.
+  async take(count, maxBytes = MAX_BLOCK_BYTES) {
+    if (!(await this.ensure(count, maxBytes))) return null;
     const bytes = Buffer.from(this.buf.subarray(0, count));
     this.consume(count);
     return bytes;
@@ -88,17 +100,24 @@ class FileReader {
   }
 }
 
-// The tracks of a recording: [{ number, type, codec }].
+// The tracks of a recording: [{ number, type, codec, codecPrivate }].
 function readTracks(data) {
   const entries = children(data, 0, data.length) ?? [];
   return entries.filter((entry) => entry.id === ID.TrackEntry).map((entry) => {
     const fields = children(data, entry.dataStart, entry.dataStart + entry.size) ?? [];
-    const read = (id, asText) => {
+    const read = (id, mode) => {
       const field = fields.find((child) => child.id === id);
       if (!field) return null;
-      return asText ? data.toString('latin1', field.dataStart, field.dataStart + field.size) : readUint(data, field.dataStart, field.size);
+      if (mode === 'text') return data.toString('latin1', field.dataStart, field.dataStart + field.size);
+      if (mode === 'hex') return data.subarray(field.dataStart, field.dataStart + field.size).toString('hex');
+      return readUint(data, field.dataStart, field.size);
     };
-    return { number: read(TRACK_ENTRY_FIELDS.number), type: read(TRACK_ENTRY_FIELDS.type), codec: read(TRACK_ENTRY_FIELDS.codec, true) };
+    return {
+      number: read(TRACK_ENTRY_FIELDS.number),
+      type: read(TRACK_ENTRY_FIELDS.type),
+      codec: read(TRACK_ENTRY_FIELDS.codec, 'text'),
+      codecPrivate: read(TRACK_ENTRY_FIELDS.codecPrivate, 'hex') ?? '',
+    };
   });
 }
 
@@ -107,27 +126,36 @@ async function openRecording(filePath) {
   const reader = await FileReader.open(filePath);
   try {
     const ebml = await reader.header();
-    if (ebml?.id !== ID.EBML) throw new Error('not a WebM recording');
-    const ebmlBytes = Buffer.concat([encodeId(ID.EBML), encodeSize(ebml.size), await reader.take(ebml.size)]);
+    if (ebml?.id !== ID.EBML || ebml.unknownSize || ebml.size > MAX_HEADER_BYTES) throw new Error('not a WebM recording');
+    const ebmlBody = await reader.take(ebml.size, MAX_HEADER_BYTES);
+    if (!ebmlBody) throw new Error('not a WebM recording');
+    const ebmlBytes = Buffer.concat([encodeId(ID.EBML), encodeSize(ebml.size), ebmlBody]);
     const segment = await reader.header();
     if (segment?.id !== ID.Segment) throw new Error('not a WebM recording');
     const segmentEnd = segment.unknownSize ? Infinity : reader.offset + segment.size;
     let info = null;
+    let timecodeScale = 1_000_000;
     let tracks = null;
     for (;;) {
       const header = await reader.header();
       if (!header) throw new Error('the recording has no video');
       if (header.id === ID.Cluster) {
         if (!info || !tracks) throw new Error('the recording is missing its track list');
-        return { reader, ebml: ebmlBytes, info, tracks, trackList: readTracks(tracks.data), firstCluster: header, segmentEnd };
+        return { reader, ebml: ebmlBytes, info, timecodeScale, tracks, trackList: readTracks(tracks.data), firstCluster: header, segmentEnd };
       }
       if (header.unknownSize) throw new Error('unexpected layout');
       if (header.id === ID.Info || header.id === ID.Tracks) {
-        const data = await reader.take(header.size);
+        const data = await reader.take(header.size, MAX_HEADER_BYTES);
         if (!data) throw new Error('the recording is cut off');
         if (header.id === ID.Info) {
+          const infoChildren = children(data, 0, data.length);
+          if (!infoChildren) throw new Error('unexpected layout');
+          const scaleField = infoChildren.find((child) => child.id === ID_TIMECODE_SCALE);
+          if (scaleField && scaleField.size > 0 && scaleField.size <= 8) {
+            timecodeScale = readUint(data, scaleField.dataStart, scaleField.size);
+          }
           // Without its Duration (and any reserved room): the new file gets its own.
-          const kept = (children(data, 0, data.length) ?? [])
+          const kept = infoChildren
             .filter((child) => child.id !== ID.Duration && child.id !== ID.Void)
             .map((child) => data.subarray(child.start, child.dataStart + child.size));
           info = element(ID.Info, Buffer.concat(kept));
@@ -189,13 +217,22 @@ async function* readClusters(recording) {
         break;
       }
       const wanted = child.id === ID.Timecode || child.id === ID.SimpleBlock || child.id === ID.BlockGroup;
-      const data = wanted ? await reader.take(child.size) : null;
+      if (child.id === ID.Timecode && (child.size === 0 || child.size > 8)) {
+        cutOff = true;
+        break;
+      }
+      const data = wanted ? await reader.take(child.size, MAX_BLOCK_BYTES) : null;
       if (wanted && !data) {
         cutOff = true;
         break;
       }
       if (child.id === ID.Timecode) {
-        cluster.time = readUint(data, 0, data.length);
+        const time = readUint(data, 0, data.length);
+        if (!Number.isSafeInteger(time)) {
+          cutOff = true;
+          break;
+        }
+        cluster.time = time;
       } else if (child.id === ID.SimpleBlock) {
         const info = blockInfo(data, true);
         if (info) cluster.blocks.push({ id: ID.SimpleBlock, data, ...info, time: cluster.time + info.relative });
@@ -218,14 +255,15 @@ async function* readClusters(recording) {
   }
 }
 
-// Times of the video keyframes in a recording, in order.
-async function keyframeTimes(filePath) {
+// Times of the video keyframes in a recording, in order (stops early once past `maxTime`).
+async function keyframeTimes(filePath, maxTime = Infinity) {
   const recording = await openRecording(filePath);
   try {
     const video = recording.trackList.find((track) => track.type === VIDEO)?.number;
     const times = [];
     for await (const cluster of readClusters(recording)) {
       for (const block of cluster.blocks) if (block.key && block.track === video) times.push(block.time);
+      if (times.length && cluster.time > maxTime) break;
     }
     return times;
   } finally {
@@ -240,7 +278,10 @@ function trackMap(format, tracks) {
   const map = new Map();
   const used = new Set();
   for (const track of tracks) {
-    const match = format.find((candidate) => !used.has(candidate.number) && candidate.type === track.type && candidate.codec === track.codec);
+    const match = format.find((candidate) => !used.has(candidate.number) &&
+      candidate.type === track.type &&
+      candidate.codec === track.codec &&
+      candidate.codecPrivate === track.codecPrivate);
     if (!match) return null;
     used.add(match.number);
     map.set(track.number, match.number);
@@ -272,14 +313,15 @@ async function writeRecording(outPath, pieces) {
   };
   try {
     let format = null;
+    let timecodeScale = null;
     let offset = 0;
     let firstStart = null;
     const markers = [];
     for (const piece of pieces) {
-      const keyframes = await keyframeTimes(piece.path);
-      if (keyframes.length === 0) throw new Error('the recording has no keyframe to start from');
       const from = piece.from ?? 0;
       const to = piece.to ?? Infinity;
+      const keyframes = await keyframeTimes(piece.path, from);
+      if (keyframes.length === 0) throw new Error('the recording has no keyframe to start from');
       const start = [...keyframes].reverse().find((time) => time <= from) ?? keyframes[0];
       firstStart ??= start;
       for (const marker of piece.markers ?? []) {
@@ -289,9 +331,10 @@ async function writeRecording(outPath, pieces) {
       try {
         if (!format) {
           format = recording.trackList;
+          timecodeScale = recording.timecodeScale;
           await emit(Buffer.concat([recording.ebml, SEGMENT_UNKNOWN, recording.info, recording.tracks.bytes]));
         }
-        const tracks = trackMap(format, recording.trackList);
+        const tracks = recording.timecodeScale === timecodeScale ? trackMap(format, recording.trackList) : null;
         if (!tracks) throw new Error('the parts were recorded in different formats');
         let last = offset;
         for await (const cluster of readClusters(recording)) {
@@ -310,7 +353,7 @@ async function writeRecording(outPath, pieces) {
             const time = times[i];
             if (clusterTime === null || time - clusterTime > MAX_RELATIVE || time < clusterTime) {
               await flush();
-              clusterTime = Math.min(...times.slice(i));
+              clusterTime = time;
             }
             const data = Buffer.from(kept[i].data);
             data.writeInt16BE(time - clusterTime, kept[i].relativeAt);
@@ -342,6 +385,7 @@ async function writeRecording(outPath, pieces) {
 }
 
 function uintBytes(value) {
+  if (!Number.isSafeInteger(value) || value < 0) throw new RangeError(`Invalid EBML unsigned integer: ${value}`);
   const bytes = [];
   let rest = value;
   do {

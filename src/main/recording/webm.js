@@ -143,10 +143,11 @@ function encodeSize(size, length = 0) {
 }
 
 function encodeUint(value, length = 0) {
+  if (!Number.isSafeInteger(value) || value < 0) throw new RangeError(`Invalid EBML unsigned integer: ${value}`);
   let bytes = length;
   if (!bytes) {
     bytes = 1;
-    while (value >= 2 ** (8 * bytes)) bytes += 1;
+    while (bytes < 8 && value >= 2 ** (8 * bytes)) bytes += 1;
   }
   const out = Buffer.alloc(bytes);
   let rest = value;
@@ -394,13 +395,22 @@ class WebmIndexer {
         return;
       }
       if (id === ID.Timecode || id === ID.SimpleBlock || id === ID.Block) {
+        if (id === ID.Timecode && (header.size === 0 || header.size > 8)) {
+          this.state = 'passthrough';
+          return;
+        }
         const needed = id === ID.Timecode ? header.size : Math.min(header.size, BLOCK_HEADER_MAX);
         if (header.dataStart + needed > buf.length) {
           this.pending = Buffer.from(buf.subarray(pos));
           return;
         }
         if (id === ID.Timecode) {
-          if (this.cluster) this.cluster.time = readUint(buf, header.dataStart, header.size);
+          const time = readUint(buf, header.dataStart, header.size);
+          if (!Number.isSafeInteger(time)) {
+            this.state = 'passthrough';
+            return;
+          }
+          if (this.cluster) this.cluster.time = time;
         } else {
           this.noteBlock(buf, header, id === ID.SimpleBlock);
         }
@@ -419,7 +429,7 @@ class WebmIndexer {
     const time = this.cluster.time + relative;
     this.lastTime = Math.max(this.lastTime, time);
     // A Block inside a BlockGroup has no keyframe flag; only SimpleBlocks are indexed.
-    if (simple && !this.cluster.indexed && track.value === this.cueTrack && (flags & KEYFRAME_FLAG)) {
+    if (simple && !this.cluster.indexed && track.value === this.cueTrack && (flags & KEYFRAME_FLAG) && time >= 0 && Number.isSafeInteger(time)) {
       this.cluster.indexed = true;
       this.cues.push({ time, position: this.cluster.position });
     }
