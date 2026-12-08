@@ -224,3 +224,27 @@ test('TabManager keeps groups and splits contiguous across newGroup, removeFromG
   manager.closeGroup(g1);
   assert.equal(wakes, 0);
 });
+
+test('TabManager aborts stale favicon fetches and resets favicon on navigation', async () => {
+  let resolveIcon;
+  let aborted = false;
+  const manager = makeManager();
+  manager.fetchFavicon = (_ses, _url, opts) => new Promise((resolve) => {
+    opts.signal.addEventListener('abort', () => { aborted = true; });
+    resolveIcon = resolve;
+  });
+  const emitted = [];
+  manager.on('favicon', (_tab, pageUrl, dataUrl) => emitted.push([pageUrl, dataUrl]));
+
+  const tab = manager.create({ url: 'https://first.example/' });
+  tab.view.webContents.emit('page-favicon-updated', {}, ['https://first.example/icon.png']);
+  // Navigate before the first icon finishes: it must be aborted and ignored even if it resolves.
+  tab.view.webContents._url = 'https://second.example/';
+  tab.view.webContents.emit('did-navigate', {}, 'https://second.example/');
+  assert.equal(aborted, true);
+  assert.equal(tab.favicon, '');
+  resolveIcon('data:image/png;base64,AAAA');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(tab.favicon, '');
+  assert.deepEqual(emitted, []);
+});

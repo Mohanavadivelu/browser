@@ -61,3 +61,43 @@ test('a server that never answers is given up on', async () => {
   assert.equal(await fetchFavicon(hanging, 'https://slow.example/i.png', { timeoutMs: 30 }), '');
   assert.ok(Date.now() - started < 2000);
 });
+
+test('redirects are validated, never downgrade https to http, and omit cross-origin credentials', async () => {
+  const seen = [];
+  const redirector = session((url, init) => {
+    seen.push({ url, credentials: init.credentials, redirect: init.redirect });
+    if (url === 'https://a.example/start.png') return new Response(null, { status: 302, headers: { location: 'https://cdn.example/icon.png' } });
+    if (url === 'https://a.example/downgrade.png') return new Response(null, { status: 302, headers: { location: 'http://cdn.example/icon.png' } });
+    if (url === 'https://a.example/local.png') return new Response(null, { status: 302, headers: { location: 'file:///C:/secret.png' } });
+    return respond(PNG, { 'content-type': 'image/png' });
+  });
+  const ok = await fetchFavicon(redirector, 'https://a.example/start.png', { pageUrl: 'https://a.example/page' });
+  assert.match(ok, /^data:image\/png;base64,/);
+  assert.equal(seen[0].credentials, 'same-origin');
+  assert.equal(seen[0].redirect, 'manual');
+  assert.equal(seen[1].credentials, 'omit');
+
+  assert.equal(await fetchFavicon(redirector, 'https://a.example/downgrade.png'), '');
+  assert.equal(await fetchFavicon(redirector, 'https://a.example/local.png'), '');
+});
+
+test('SVG payloads with scripts, handlers, or non-SVG roots are rejected, and bodyless oversize responses are dropped', async () => {
+  for (const bad of ['<svg><script>alert(1)</script></svg>', '<svg onload="x()"/>', '<html>not svg</html>', '<!DOCTYPE svg><svg/>']) {
+    assert.equal(await fetchFavicon(session(() => respond(bad, { 'content-type': 'image/svg+xml' })), 'https://a.example/bad.svg'), '');
+  }
+  const bodyless = {
+    ok: true,
+    status: 200,
+    body: null,
+    headers: new Headers({ 'content-type': 'image/png' }),
+    arrayBuffer: async () => Buffer.concat([PNG, Buffer.alloc(2000)]),
+  };
+  assert.equal(await fetchFavicon(session(() => bodyless), 'https://a.example/big.png', { maxBytes: 500 }), '');
+
+  const ac = new AbortController();
+  ac.abort();
+  const s = session(() => respond(PNG));
+  assert.equal(await fetchFavicon(s, 'https://a.example/i.png', { signal: ac.signal }), '');
+  assert.equal(await fetchFavicon(s, 'https://tracker.example/i.png', { shouldFetch: () => false }), '');
+  assert.deepEqual(s.calls, []);
+});

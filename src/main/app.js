@@ -389,6 +389,10 @@ async function start(options = {}) {
     onBlocked: (_target, reason) => {
       if (reason !== 'empty') notify(BLOCK_MESSAGES[reason] ?? BLOCK_MESSAGES['blocked-scheme'], 'warning');
     },
+    canFetchFavicon: (iconUrl, pageUrl, tab) => {
+      if (!blockingActiveFor(pageUrl, tab)) return true;
+      return !blocker.shouldBlock({ url: iconUrl, pageUrl, resourceType: 'image' });
+    },
     onInput: trackInput,
     // The new tab page's tiles: the most visited pages (while history is on, never in private
     // tabs) and the bookmarks bar; a tile the user removes stays away.

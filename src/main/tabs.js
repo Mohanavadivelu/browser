@@ -38,11 +38,13 @@ class TabManager extends EventEmitter {
   constructor({
     host, sessions, newTabPage, warningPage, crashedPage = 'crashed.html', libraryPage, preloadPath, zoom,
     getEngine, getHome, onBlocked, onInput, fetchFavicon = require('./favicons').fetchFavicon,
+    canFetchFavicon = () => true,
     getNewTabTiles = () => null, onNewTabHide = () => {}, WebContentsView,
   }) {
     super();
     this.WebContentsView = WebContentsView ?? null;
     this.fetchFavicon = fetchFavicon;
+    this.canFetchFavicon = canFetchFavicon;
     this.host = host;
     this.sessions = sessions;
     this.newTabPage = newTabPage;
@@ -165,6 +167,13 @@ class TabManager extends EventEmitter {
     return tab;
   }
 
+  abortFavicon(tab) {
+    if (tab?.faviconAbort) {
+      tab.faviconAbort.abort();
+      tab.faviconAbort = null;
+    }
+  }
+
   wireCommon(tab) {
     const contents = tab.view.webContents;
     const changed = () => this.emit('change');
@@ -187,6 +196,8 @@ class TabManager extends EventEmitter {
     });
     // The icon is fetched here, through the tab's own session, and passed on as a data: URL.
     contents.on('page-favicon-updated', (_event, favicons) => {
+      this.abortFavicon(tab);
+      const pageUrl = contents.getURL();
       const source = favicons.find((icon) => isAllowedUrl(icon)) ?? '';
       tab.faviconSource = source;
       if (!source) {
@@ -194,10 +205,17 @@ class TabManager extends EventEmitter {
         changed();
         return;
       }
-      this.fetchFavicon(contents.session, source).then((dataUrl) => {
-        if (tab.faviconSource !== source || !isLive(contents)) return;
+      const abort = new AbortController();
+      tab.faviconAbort = abort;
+      this.fetchFavicon(contents.session, source, {
+        signal: abort.signal,
+        pageUrl,
+        shouldFetch: (iconUrl) => this.canFetchFavicon(iconUrl, pageUrl, tab),
+      }).then((dataUrl) => {
+        if (tab.faviconAbort !== abort || tab.faviconSource !== source || !isLive(contents) || contents.getURL() !== pageUrl) return;
+        tab.faviconAbort = null;
         tab.favicon = dataUrl;
-        if (dataUrl) this.emit('favicon', tab, contents.getURL(), dataUrl);
+        if (dataUrl) this.emit('favicon', tab, pageUrl, dataUrl);
         changed();
       });
     });
@@ -256,6 +274,9 @@ class TabManager extends EventEmitter {
     });
     contents.on('did-navigate', (_event, url) => {
       if (!this.isCrashPage(url)) tab.crashed = null;
+      this.abortFavicon(tab);
+      tab.favicon = '';
+      tab.faviconSource = '';
       tab.blocked = 0; // a new page: count and list its own blocked requests
       tab.blockedLog?.clear();
       this.zoom?.apply(tab);
@@ -359,6 +380,7 @@ class TabManager extends EventEmitter {
       this.closed.push({ url, index });
       if (this.closed.length > MAX_CLOSED) this.closed.shift();
     }
+    this.abortFavicon(tab);
     this.order.splice(index, 1);
     this.tabs.delete(id);
     if (tab.view) this.host.removeContentView(tab.view);
@@ -637,6 +659,7 @@ class TabManager extends EventEmitter {
       since: Date.now(),
     };
     const { view } = tab;
+    this.abortFavicon(tab);
     tab.view = null; // before the page goes, so its closing doesn't close the tab
     this.host.removeContentView(view);
     contents.close();
