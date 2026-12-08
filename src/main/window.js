@@ -4,6 +4,7 @@ const { EventEmitter } = require('node:events');
 const { BaseWindow, WebContentsView } = require('electron');
 const { uiPreferences } = require('./sandbox/web-preferences');
 const { appUrl } = require('./app-scheme');
+const { isLive } = require('./live');
 const { splitRects, MARGIN: SPLIT_MARGIN, HEADER: SPLIT_HEADER, GAP: SPLIT_GAP } = require('./split-view');
 
 const TAB_BAR_HEIGHT = 40;
@@ -20,6 +21,7 @@ const BACKGROUND = '#1a1b1e';
 
 function lockDown(contents) {
   contents.on('will-navigate', (event) => event.preventDefault());
+  contents.on('will-redirect', (event) => event.preventDefault());
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
 
@@ -99,6 +101,8 @@ class BrowserWindow extends EventEmitter {
 
   // The split shown ({ left, right, ratio, focused }), or null.
   setSplit(split) {
+    const changed = !split || !this.split || split.left !== this.split.left || split.right !== this.split.right;
+    if (changed) this.splitDragging = false;
     this.split = split;
     this.layout();
   }
@@ -137,13 +141,18 @@ class BrowserWindow extends EventEmitter {
 
   removeContentView(view) {
     this.contentViews.delete(view);
-    this.win.contentView.removeChildView(view);
+    if (this.htmlFullscreenView === view) this.setHtmlFullscreen(false, view);
+    if (!this.win.isDestroyed()) this.win.contentView.removeChildView(view);
   }
 
   setFullscreenState(on) {
     this.mode.fullscreen = on;
     this.mode.revealed = false;
-    if (!on) this.mode.htmlFullscreen = false;
+    if (!on) {
+      this.mode.htmlFullscreen = false;
+      this.htmlFullscreenView = null;
+      this.enteredFullscreenForHtml = false;
+    }
     this.layout();
     this.emit('mode-change');
   }
@@ -191,6 +200,7 @@ class BrowserWindow extends EventEmitter {
   }
 
   openFind() {
+    if (this.win.isDestroyed() || !isLive(this.find.webContents)) return;
     if (!this.mode.findOpen) {
       this.mode.findOpen = true;
       this.layout();
@@ -209,7 +219,12 @@ class BrowserWindow extends EventEmitter {
 
   // A page asked for HTML5 fullscreen (e.g. a video player): fill the whole window.
   setHtmlFullscreen(on, view = null) {
-    if (on) this.htmlFullscreenView = view;
+    if (on) {
+      this.htmlFullscreenView = view;
+    } else {
+      if (view && this.htmlFullscreenView && view !== this.htmlFullscreenView) return;
+      this.htmlFullscreenView = null;
+    }
     if (this.mode.htmlFullscreen === on) return;
     this.mode.htmlFullscreen = on;
     if (on && !this.win.isFullScreen()) {
@@ -237,18 +252,23 @@ class BrowserWindow extends EventEmitter {
     if (immersive) uiHeight = revealed && !htmlFullscreen ? TOOLBAR_HEIGHT : HOTZONE_HEIGHT;
     // The suggestion list hangs below the address bar, over the page.
     if (!htmlFullscreen && (!immersive || revealed)) uiHeight += this.mode.suggestionsHeight;
+    uiHeight = Math.min(height, uiHeight);
     this.ui.setVisible(!htmlFullscreen);
     this.ui.setBounds({ x: 0, y: 0, width, height: uiHeight });
 
     const top = immersive ? 0 : chromeHeight;
     const area = { x: 0, y: top, width, height: Math.max(0, height - top) };
-    for (const view of this.contentViews) view.setBounds(area);
-    // The page in use: the find bar sits over it.
-    let inUse = area;
     const split = this.split;
     const fullscreenSide = split && htmlFullscreen && [split.left, split.right].includes(this.htmlFullscreenView) ? this.htmlFullscreenView : null;
+    for (const view of this.contentViews) {
+      if (split && !fullscreenSide && (view === split.left || view === split.right)) continue;
+      view.setBounds(area);
+    }
+    // The page in use: the find bar sits over it.
+    let inUse = area;
     if (split && !fullscreenSide) {
       const rects = splitRects(area, split.ratio, split.focused);
+      if (rects.narrow) this.splitDragging = false;
       for (const side of ['left', 'right']) {
         const rect = rects[side];
         if (rect) split[side].setBounds(rect);

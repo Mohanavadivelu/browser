@@ -206,6 +206,7 @@ class TabManager extends EventEmitter {
   showCrash(tab, reason) {
     const contents = tab.view.webContents;
     if (this.shuttingDown || !isLive(contents)) return;
+    if (this.host.htmlFullscreenView === tab.view) this.host.setHtmlFullscreen(false, tab.view);
     const current = contents.getURL();
     // A crash of the crash page (or of a page not loaded yet) keeps what is known already.
     const url = this.isCrashPage(current) ? tab.crashed?.url ?? '' : current;

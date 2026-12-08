@@ -867,6 +867,7 @@ async function start(options = {}) {
     clearTimeout(pinnedTimer);
     clearTimeout(downloadTimer);
     recording.dispose();
+    idle?.dispose();
     if (!options.skipSingleInstanceLock) app.off('second-instance', onSecondInstance);
     // A closed window leaves the pages of its views running; close them, so a toolbar or tab of a
     // closed window cannot keep calling in (the tests open several windows in one process).
