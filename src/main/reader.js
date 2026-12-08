@@ -60,21 +60,38 @@ class ReaderWatch {
   watch(tab) {
     const contents = tab.view.webContents;
     let timer = null;
+    let seq = 0;
     const set = (value) => {
       if (Boolean(tab.readerable) === value) return;
       tab.readerable = value;
       this.onChange(tab);
     };
-    contents.on('did-navigate', () => set(false));
-    contents.on('did-stop-loading', () => {
+    const schedule = () => {
+      const mySeq = ++seq;
       clearTimeout(timer);
       timer = setTimeout(async () => {
-        if (contents.isDestroyed() || !/^https?:/i.test(contents.getURL())) return set(false);
-        set(await isReaderable(contents));
+        if (mySeq !== seq || contents.isDestroyed()) return;
+        const url = contents.getURL();
+        if (!/^https?:/i.test(url)) return set(false);
+        const ok = await isReaderable(contents);
+        if (mySeq !== seq || contents.isDestroyed() || contents.getURL() !== url) return;
+        set(ok);
       }, CHECK_DELAY_MS);
       timer.unref?.();
+    };
+    contents.on('did-navigate', () => {
+      seq += 1;
+      clearTimeout(timer);
+      set(false);
     });
-    contents.once('destroyed', () => clearTimeout(timer));
+    contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
+      if (isMainFrame) schedule();
+    });
+    contents.on('did-stop-loading', schedule);
+    contents.once('destroyed', () => {
+      seq += 1;
+      clearTimeout(timer);
+    });
   }
 }
 

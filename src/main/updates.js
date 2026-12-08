@@ -10,6 +10,7 @@ const RELEASES = Object.freeze({ owner: 'Mohanavadivelu', repo: 'browser' });
 
 const FIRST_CHECK_MS = 30_000;
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
+const RELEASE_TIMEOUT_MS = 15_000;
 
 // "0.10.0" > "0.9.1"; a leading "v" is ignored. Pre-release labels are not used here.
 function compareVersions(a, b) {
@@ -36,7 +37,7 @@ function updateMode({ isPackaged, env = process.env, execPath = process.execPath
 // mode); `fetchLatest()` returns { version, url } of the latest release (notify mode).
 // Emits 'change' whenever `state` changes.
 class UpdateService extends EventEmitter {
-  constructor({ mode, currentVersion, autoUpdater, fetchLatest, notify, isEnabled = () => true }) {
+  constructor({ mode, currentVersion, autoUpdater, fetchLatest, notify, isEnabled = () => true, canInstall = () => true }) {
     super();
     this.mode = mode;
     this.currentVersion = currentVersion;
@@ -44,8 +45,10 @@ class UpdateService extends EventEmitter {
     this.fetchLatest = fetchLatest;
     this.notify = notify;
     this.isEnabled = isEnabled;
+    this.canInstall = canInstall;
     this.state = { status: 'idle', version: null, url: null, percent: null };
     this.timers = [];
+    this.erroredThisCheck = false;
     if (mode === 'installer') this.wireAutoUpdater();
   }
 
@@ -74,6 +77,7 @@ class UpdateService extends EventEmitter {
       this.notify(`Simple Browser ${info.version} is ready. It installs when you close the browser, or restart from the ⋮ menu.`);
     });
     updater.on('error', (error) => {
+      this.erroredThisCheck = true;
       this.set({ status: 'error' });
       if (this.manual) this.notify(`Could not check for updates: ${error.message}`, 'error');
     });
@@ -88,13 +92,16 @@ class UpdateService extends EventEmitter {
     if (!manual && !this.isEnabled()) return this.state;
     if (['checking', 'downloading', 'ready'].includes(this.state.status)) return this.state;
     this.manual = manual;
+    this.erroredThisCheck = false;
     this.set({ status: 'checking' });
     if (this.mode === 'installer') {
       try {
         await this.autoUpdater.checkForUpdates();
       } catch (error) {
-        this.set({ status: 'error' });
-        if (manual) this.notify(`Could not check for updates: ${error.message}`, 'error');
+        if (!this.erroredThisCheck) {
+          this.set({ status: 'error' });
+          if (manual) this.notify(`Could not check for updates: ${error.message}`, 'error');
+        }
       }
       return this.state;
     }
@@ -132,6 +139,10 @@ class UpdateService extends EventEmitter {
   // Restarts into the downloaded version (installer), or returns the download page (notify).
   install() {
     if (this.mode === 'installer' && this.state.status === 'ready') {
+      if (!this.canInstall()) {
+        this.notify('Finish or stop your recording before restarting to update.', 'warning');
+        return null;
+      }
       this.autoUpdater.quitAndInstall();
       return null;
     }
@@ -140,15 +151,22 @@ class UpdateService extends EventEmitter {
 }
 
 // The latest release on GitHub, as { version, url }.
-async function fetchLatestRelease(fetch, { owner, repo }) {
-  const response = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Simple-Browser-Update-Check' },
-  });
-  if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
-  const release = await response.json();
-  if (typeof release.tag_name !== 'string') throw new Error('unexpected answer from GitHub');
-  const url = `https://github.com/${owner}/${repo}/releases/tag/${encodeURIComponent(release.tag_name)}`;
-  return { version: release.tag_name.replace(/^v/i, ''), url };
+async function fetchLatestRelease(fetch, { owner, repo }, { timeoutMs = RELEASE_TIMEOUT_MS } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  timer.unref?.();
+  try {
+    const response = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Simple-Browser-Update-Check' },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
+    const release = await response.json();
+    if (typeof release.tag_name !== 'string') throw new Error('unexpected answer from GitHub');
+    return { version: release.tag_name.replace(/^v/i, ''), url: `https://github.com/${owner}/${repo}/releases/tag/${encodeURIComponent(release.tag_name)}` };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 module.exports = { UpdateService, compareVersions, updateMode, fetchLatestRelease, RELEASES };

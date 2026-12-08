@@ -16,7 +16,7 @@ const { MEDIA_SCHEME_PRIVILEGES } = require('./recording/media-server');
 const { createRecordingController } = require('./recording/recording-controller');
 const { APP_SCHEME_PRIVILEGES, isAppUrl, serveAppPages } = require('./app-scheme');
 const { createSessionSetup, cleanUserAgent } = require('./session-setup');
-const { ContentBlocker, hostOf } = require('./blocker');
+const { ContentBlocker, hostOf, MAX_LIST_BYTES } = require('./blocker');
 const bookmarkTree = require('./bookmarks');
 const { BookmarkIcons } = require('./bookmark-icons');
 const { createBookmarkActions } = require('./actions/bookmark-actions');
@@ -150,9 +150,35 @@ async function start(options = {}) {
   const blocker = new ContentBlocker({
     cacheDir: path.join(userData, 'blocker'),
     fetchText: async (url) => {
-      const response = await net.fetch(url, { cache: 'no-cache' });
-      if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
-      return response.text();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 30_000);
+      timer.unref?.();
+      try {
+        const response = await net.fetch(url, { cache: 'no-cache', signal: controller.signal });
+        if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+        if (Number(response.headers.get('content-length')) > MAX_LIST_BYTES) throw new Error(`List too large from ${url}`);
+        if (!response.body) {
+          const text = await response.text();
+          if (Buffer.byteLength(text, 'utf8') > MAX_LIST_BYTES) throw new Error(`List too large from ${url}`);
+          return text;
+        }
+        const reader = response.body.getReader();
+        const chunks = [];
+        let total = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > MAX_LIST_BYTES) {
+            reader.cancel().catch(() => {});
+            throw new Error(`List too large from ${url}`);
+          }
+          chunks.push(Buffer.from(value));
+        }
+        return Buffer.concat(chunks).toString('utf8');
+      } finally {
+        clearTimeout(timer);
+      }
     },
   });
   let refreshBlockerLists = () => {};
@@ -357,6 +383,7 @@ async function start(options = {}) {
     fetchLatest: () => fetchLatestRelease((url, init) => net.fetch(url, init), RELEASES),
     notify,
     isEnabled: () => settings.data.checkForUpdates,
+    canInstall: () => !recorder.active && !recorder.finishing,
   });
   updates.on('change', () => pushState());
   updates.start();

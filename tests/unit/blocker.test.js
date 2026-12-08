@@ -68,6 +68,14 @@ test('a failed download keeps the lists already loaded', async () => {
   b.useFilters(FILTERS);
   await assert.rejects(b.update(), /unexpected list/);
   assert.equal(b.shouldBlock({ url: 'https://tracker.example/t.js', resourceType: 'script', pageUrl: PAGE }), true);
+
+  // HTML error pages or comment-only files are also rejected.
+  const htmlBlocker = blocker({ fetchText: async () => '<!DOCTYPE html><html><body>502</body></html>' });
+  await assert.rejects(htmlBlocker.update(), /unexpected list/);
+  const commentsOnly = blocker({ fetchText: async () => '[Adblock Plus 2.0]\n! Title: Empty\n' });
+  await assert.rejects(commentsOnly.update(), /unexpected list/);
+  // Missing pageUrl does not falsely treat a third-party request as first-party.
+  assert.equal(b.shouldBlock({ url: 'https://ads.example/x.js', resourceType: 'script', pageUrl: '' }), true);
 });
 
 test('updates that overlap share one download', async () => {

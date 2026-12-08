@@ -8,17 +8,37 @@ const DARK_WORLD = 1211;
 const DARK_CSS = [
   // The page's canvas is given a near-white of its own (told apart when the page is checked again).
   'html { filter: invert(1) hue-rotate(180deg) !important; background-color: rgb(255, 255, 254) !important; }',
-  'img, picture, video, canvas, iframe, embed, object, svg image { filter: invert(1) hue-rotate(180deg) !important; }',
+  // Invert media and Reading Mode's host back (excluding `picture` so `<picture><img>` isn't inverted twice).
+  'img, video, canvas, iframe, embed, object, svg image, simple-browser-reader { filter: invert(1) hue-rotate(180deg) !important; }',
 ].join('\n');
 // How light the page's own background is, from 0 (black) to 1 (white). A page with no background
 // of its own is as light as its canvas: dark if it asks for dark colours, or if its text is light.
 // (The darkening filter does not change these values, so a darkened page can be checked again.)
 const LIGHTNESS = `(() => {
   const parse = (value) => {
+    if (!value || value === 'transparent') return null;
     const match = /rgba?[(]([^)]+)[)]/.exec(value);
-    if (!match) return null;
-    const [r, g, b, a = 1] = match[1].split(/[ ,/]+/).filter(Boolean).map(Number);
-    return a === 0 ? null : (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    if (match) {
+      const [r, g, b, a = 1] = match[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+      return a === 0 ? null : (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    }
+    // CSS Color 4 (oklch, lab, color(...), etc.): resolve via a 1x1 canvas when available.
+    if (typeof document.createElement === 'function') {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1;
+        canvas.height = 1;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.fillStyle = value;
+          ctx.fillRect(0, 0, 1, 1);
+          const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+          return a === 0 ? null : (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+        }
+      } catch {}
+    }
+    return null;
   };
   const background = (element) => {
     const value = element ? getComputedStyle(element).backgroundColor : '';
@@ -45,9 +65,12 @@ class DarkPages {
     const apply = () => this.apply(contents).catch(() => {});
     contents.on('dom-ready', apply);
     contents.on('did-finish-load', apply);
-    // A new page starts without the style.
-    contents.on('did-start-navigation', (details) => {
-      if (details.isMainFrame && !details.isSameDocument) this.inserted.delete(contents);
+    contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
+      if (isMainFrame) apply();
+    });
+    // Clear the inserted-CSS key only when a new document actually commits (not on downloads/204s).
+    contents.on('did-navigate', () => {
+      this.inserted.delete(contents);
     });
   }
 
@@ -83,9 +106,14 @@ class DarkPages {
     }
     if (this.inserted.has(contents)) return true;
     const key = await contents.insertCSS(DARK_CSS, { cssOrigin: 'user' });
-    // Asked twice at once (both events): keep one style.
-    if (this.inserted.has(contents)) await contents.removeInsertedCSS(key).catch(() => {});
-    else this.inserted.set(contents, key);
+    // Re-check after insertCSS: if the setting flipped, the page navigated, or a concurrent call
+    // already inserted a style, remove this redundant/unwanted style immediately.
+    if (contents.isDestroyed()) return false;
+    if (this.inserted.has(contents) || !this.wanted(contents)) {
+      await contents.removeInsertedCSS(key).catch(() => {});
+      return this.inserted.has(contents);
+    }
+    this.inserted.set(contents, key);
     return true;
   }
 

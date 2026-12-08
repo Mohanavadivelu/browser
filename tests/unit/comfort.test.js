@@ -201,13 +201,27 @@ test('light pages are darkened, dark ones and sites kept light are not', async (
 });
 
 test('dark pages: both load events at once leave one style, and a new page starts without it', async () => {
-  const dark = new DarkPages({ enabled: () => true, keptLight: () => false });
+  let enabled = true;
+  const dark = new DarkPages({ enabled: () => enabled, keptLight: () => false });
   const page = fakeContents('https://light.example/', 1);
   dark.watch(page);
   await Promise.all([dark.apply(page), dark.apply(page)]);
   assert.equal(page.css.size, 1);
+  // A non-committing navigation (e.g. a download) does not orphan the CSS key.
   page.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+  assert.equal(dark.isDarkened(page), true);
+  // A committed main-frame navigation clears it (and Chromium discards the previous page's CSS).
+  page.css.clear();
+  page.emit('did-navigate', {}, 'https://other.example/');
   assert.equal(dark.isDarkened(page), false);
+  // DARK_CSS does not double-invert <picture><img> and un-inverts simple-browser-reader.
+  assert.ok(!DARK_CSS.includes('picture'));
+  assert.ok(DARK_CSS.includes('simple-browser-reader'));
+  // If disabled while insertCSS is in flight, the inserted style is immediately removed.
+  const origInsert = page.insertCSS;
+  page.insertCSS = async (css) => { enabled = false; return origInsert(css); };
+  assert.equal(await dark.apply(page), false);
+  assert.equal(page.css.size, 0);
 });
 
 test('how light a page is: its background, else its canvas and text', () => {

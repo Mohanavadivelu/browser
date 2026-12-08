@@ -118,14 +118,32 @@ class ContentBlocker {
           if (typeof text !== 'string' || text.length === 0 || text.length > MAX_LIST_BYTES) {
             throw new Error(`unexpected list from ${url}`);
           }
+          // Reject HTML error pages or empty/comment-only payloads before overwriting good lists.
+          const rules = text.split(/\r?\n/).filter((line) => {
+            const trimmed = line.trim();
+            return trimmed.length > 0 && !trimmed.startsWith('!') && !trimmed.startsWith('[');
+          });
+          if (rules.length === 0 || /^\s*<!doctype\s+html/i.test(text) || /^\s*<html\b/i.test(text)) {
+            throw new Error(`unexpected list from ${url}`);
+          }
           texts[TRACKER_LISTS.has(url) ? 'tracker' : 'ad'].push(text);
         }
         const built = buildEngine({ ad: texts.ad.join('\n'), tracker: texts.tracker.join('\n') });
         fs.mkdirSync(this.cacheDir, { recursive: true });
-        fs.writeFileSync(this.enginePath, built.engine.serialize());
-        fs.writeFileSync(this.trackersPath, Buffer.from(Uint32Array.from(built.trackerIds).buffer));
+        const writeAtomic = (target, data) => {
+          const tmp = `${target}.tmp`;
+          try {
+            fs.writeFileSync(tmp, data);
+            fs.renameSync(tmp, target);
+          } catch (error) {
+            try { fs.rmSync(tmp, { force: true }); } catch {}
+            throw error;
+          }
+        };
+        writeAtomic(this.enginePath, built.engine.serialize());
+        writeAtomic(this.trackersPath, Buffer.from(Uint32Array.from(built.trackerIds).buffer));
         this.updatedAt = this.now();
-        fs.writeFileSync(this.metaPath, JSON.stringify({ format: CACHE_FORMAT, updatedAt: this.updatedAt, lists: this.lists }));
+        writeAtomic(this.metaPath, JSON.stringify({ format: CACHE_FORMAT, updatedAt: this.updatedAt, lists: this.lists }));
         Object.assign(this, built);
         return true;
       } finally {
@@ -141,7 +159,8 @@ class ContentBlocker {
     if (!this.engine || resourceType === 'mainFrame') return null;
     if (!/^(https?|wss?):/i.test(url)) return null;
     const type = REQUEST_TYPES[resourceType] ?? 'other';
-    const { match, filter } = this.engine.match(Request.fromRawDetails({ url, sourceUrl: pageUrl || url, type }));
+    // When pageUrl is unknown, use a synthetic distinct origin so $third-party rules still apply.
+    const { match, filter } = this.engine.match(Request.fromRawDetails({ url, sourceUrl: pageUrl || 'https://unknown.invalid/', type }));
     if (!match) return null;
     return filter && this.trackerIds.has(filter.getId()) ? 'tracker' : 'ad';
   }
@@ -228,4 +247,4 @@ class BlockedLog {
   }
 }
 
-module.exports = { ContentBlocker, BlockedLog, DEFAULT_LISTS, REFRESH_AFTER_MS, MAX_HOSTS, MAX_ADDRESSES, hostOf };
+module.exports = { ContentBlocker, BlockedLog, DEFAULT_LISTS, REFRESH_AFTER_MS, MAX_HOSTS, MAX_ADDRESSES, MAX_LIST_BYTES, hostOf };

@@ -135,3 +135,34 @@ test('the latest release is read from the GitHub API, with the page built from t
   assert.deepEqual(asked, [['https://api.github.com/repos/Mohanavadivelu/browser/releases/latest', 'Simple-Browser-Update-Check']]);
   await assert.rejects(fetchLatestRelease(async () => ({ ok: false, status: 404 }), { owner: 'o', repo: 'r' }), /404/);
 });
+
+test('updates time out hanging fetches, avoid duplicate error notices, and defer install while recording', async () => {
+  const hanging = (_url, init) => new Promise((_res, rej) => {
+    init.signal.addEventListener('abort', () => rej(new Error('aborted')));
+  });
+  await assert.rejects(fetchLatestRelease(hanging, RELEASES, { timeoutMs: 25 }), /aborted/);
+
+  // Updater that both emits 'error' and rejects checkForUpdates() must notify only once.
+  const doubleErr = new EventEmitter();
+  doubleErr.checkForUpdates = async () => {
+    const err = new Error('net down');
+    doubleErr.emit('error', err);
+    throw err;
+  };
+  doubleErr.quitAndInstall = () => {};
+  const { updates: errSvc, notices: errNotices } = service({ mode: 'installer', autoUpdater: doubleErr });
+  await errSvc.check({ manual: true });
+  assert.equal(errNotices.length, 1);
+
+  // When canInstall() is false (recording active), install() refuses to quitAndInstall.
+  const autoUpdater = fakeUpdater('new');
+  let recording = true;
+  const { updates: recSvc, notices: recNotices } = service({ mode: 'installer', autoUpdater, canInstall: () => !recording });
+  await recSvc.check();
+  recSvc.install();
+  assert.equal(autoUpdater.installed, 0);
+  assert.match(recNotices.at(-1)[1], /recording/);
+  recording = false;
+  recSvc.install();
+  assert.equal(autoUpdater.installed, 1);
+});
