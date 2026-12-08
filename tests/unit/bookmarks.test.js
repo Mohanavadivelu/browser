@@ -168,3 +168,24 @@ test('the star files new bookmarks in the folder used last, if it still exists',
   assert.equal(sanitizeSettings({ bookmarks: tree(), bookmarkFolder: ids.mail }).bookmarkFolder, 'bar', 'a link is not a folder');
   assert.equal(sanitizeSettings({ bookmarks: tree(), bookmarkFolder: 'gone' }).bookmarkFolder, 'bar');
 });
+
+test('deeply nested HTML imports do not overflow the stack, and links at max folder depth can be reordered', () => {
+  const deepHtml = `${'<H3>F</H3><DL>'.repeat(5000)}<A HREF="https://deep.example/">Deep</A>${'</DL>'.repeat(5000)}`;
+  const parsed = bookmarks.fromHtml(deepHtml);
+  assert.ok(Array.isArray(parsed.other));
+
+  // Build folders down to depth MAX_DEPTH - 1 (9) and reorder a link inside it.
+  let tree = bookmarks.emptyTree();
+  let parent = 'bar';
+  for (let i = 1; i < bookmarks.MAX_DEPTH; i += 1) {
+    const made = bookmarks.addFolder(tree, parent, `L${i}`);
+    assert.ok(made, `folder at depth ${i}`);
+    tree = made.tree;
+    parent = made.id;
+  }
+  const a = bookmarks.addLink(tree, parent, { url: 'https://a.example/', title: 'A' });
+  const b = bookmarks.addLink(a.tree, parent, { url: 'https://b.example/', title: 'B' });
+  const reordered = bookmarks.move(b.tree, b.id, parent, 0);
+  assert.ok(reordered, 'link at deepest folder can be moved/reordered');
+  assert.deepEqual(bookmarks.find(reordered, parent).node.children.map((n) => n.id), [b.id, a.id]);
+});

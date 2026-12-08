@@ -7,11 +7,15 @@
 let barIcons = {};
 let barIconsKey = '';
 async function refreshBarIcons() {
-  const urls = state.bookmarks.filter((item) => item.icon).map((item) => item.url);
+  const urls = state.bookmarks.filter((item) => item.icon && item.url.length <= 2048).map((item) => item.url);
   const key = `${state.bookmarkIconsVersion}|${urls.join(' ')}`;
   if (key === barIconsKey) return;
   barIconsKey = key;
-  barIcons = urls.length ? await api.bookmarks.icons(urls) : {};
+  try {
+    barIcons = urls.length ? await api.bookmarks.icons(urls) : {};
+  } catch {
+    barIcons = {};
+  }
   renderBookmarks();
 }
 

@@ -181,7 +181,8 @@ function remove(tree, ids) {
 }
 
 function depthOf(node) {
-  if (node.type !== 'folder' || node.children.length === 0) return 1;
+  if (node.type !== 'folder') return 0;
+  if (node.children.length === 0) return 1;
   return 1 + Math.max(...node.children.map(depthOf));
 }
 
@@ -260,10 +261,15 @@ function fromHtml(html) {
   const top = [];
   const stack = [top];
   let pendingFolder = null;
+  let skippedDepth = 0;
   for (const match of String(html).matchAll(token)) {
     const text = match[0];
     const current = stack.at(-1);
     if (/^<h3/i.test(text)) {
+      if (skippedDepth > 0 || stack.length > MAX_DEPTH) {
+        pendingFolder = null;
+        continue;
+      }
       pendingFolder = {
         type: 'folder',
         title: cleanTitle(decodeHtml(match[1].replace(/<[^>]*>/g, '')), 'Folder'),
@@ -272,6 +278,8 @@ function fromHtml(html) {
       };
       current.push(pendingFolder);
     } else if (/^<a/i.test(text)) {
+      pendingFolder = null;
+      if (skippedDepth > 0) continue;
       const opening = /^<a\s[^>]*>/i.exec(text)[0];
       const url = (attribute(opening, 'href') ?? '').trim();
       if (!isAllowedUrl(url)) continue;
@@ -282,10 +290,15 @@ function fromHtml(html) {
     } else if (/^<dl/i.test(text)) {
       // A list right after a folder's name holds that folder's contents; the file's own outer
       // list adds nothing.
-      if (pendingFolder) {
-        stack.push(pendingFolder.children);
+      if (skippedDepth > 0) {
+        skippedDepth += 1;
+      } else if (pendingFolder) {
+        if (stack.length <= MAX_DEPTH) stack.push(pendingFolder.children);
+        else skippedDepth = 1;
         pendingFolder = null;
       }
+    } else if (skippedDepth > 0) {
+      skippedDepth -= 1;
     } else if (stack.length > 1) {
       stack.pop();
     }

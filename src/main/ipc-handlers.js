@@ -185,7 +185,7 @@ function registerIpcHandlers(ipc, ctx) {
   ipc.handle('window:menu', TOOLBAR, none, () => showMenu());
   ipc.handle('bookmarks:star', TOOLBAR, none, () => actions.starPage());
   ipc.handle('bookmarks:star-save', TOOLBAR, starSave, (_e, id, patch) => actions.saveStar(id, patch));
-  ipc.handle('bookmarks:star-remove', TOOLBAR, text, (_e, id) => actions.removeStar(id));
+  ipc.handle('bookmarks:star-remove', TOOLBAR, bookmarkId, (_e, id) => actions.removeStar(id));
   ipc.handle('bookmarks:folder', TOOLBAR, bookmarkId, (_e, id) => actions.bookmarkFolder(id));
   ipc.handle('bookmarks:action', TOOLBAR_AND_LIBRARY, bookmarkAction, (_e, id, action) => actions.bookmarkAction(id, action));
   ipc.handle('bookmarks:icons', TOOLBAR_AND_LIBRARY, urlList, (_e, urls) => bookmarkIcons.pick(urls));

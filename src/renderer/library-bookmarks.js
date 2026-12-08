@@ -78,7 +78,12 @@ function setBookmarkTree(tree) {
 async function loadBookmarks() {
   const tree = await api.bookmarks.list();
   bookmarkTree = tree;
-  pageIcons = await api.bookmarks.icons(bookmarkRoots().flatMap(linksIn).map((link) => link.url));
+  const urls = bookmarkRoots().flatMap(linksIn).map((link) => link.url).filter((url) => url.length <= 2048);
+  try {
+    pageIcons = urls.length ? await api.bookmarks.icons(urls) : {};
+  } catch {
+    pageIcons = {};
+  }
   setBookmarkTree(tree);
 }
 

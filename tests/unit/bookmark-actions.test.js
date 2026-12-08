@@ -107,6 +107,31 @@ test('deleting a folder with bookmarks asks first; No keeps it', async () => {
   const single = setup(TREE);
   assert.equal(await single.actions.deleteBookmark(single.idOf('A')), true);
   assert.equal(single.calls.filter(([name]) => name === 'ask').length, 0, 'a single bookmark is deleted without asking');
+
+  // If the folder is already gone while the confirmation dialog is open, do not wipe all bookmarks.
+  let resolveDialog;
+  const race = setup(TREE);
+  const raceWork = race.idOf('Work');
+  const raceSettings = race.settings;
+  const raceActions = createBookmarkActions({
+    settings: raceSettings,
+    bookmarkIcons: { get: () => undefined, set: () => true },
+    keepBookmarkIcons: () => {},
+    tabs: { active: null, navigate: () => {}, create: () => {}, openInternal: () => null },
+    host: { setRevealed: () => {}, setBookmarksBar: () => {} },
+    ui: { webContents: { focus: () => {}, send: () => {} } },
+    win: {},
+    dialog: { showMessageBox: () => new Promise((r) => { resolveDialog = r; }) },
+    clipboard: { writeText: () => {} },
+    notify: () => {},
+    pushState: () => {},
+    broadcastToLibrary: () => {},
+  });
+  const pending = raceActions.deleteBookmark(raceWork);
+  raceSettings.data.bookmarks = require('../../src/main/bookmarks').remove(raceSettings.data.bookmarks, [raceWork]);
+  resolveDialog({ response: 0 });
+  assert.equal(await pending, false);
+  assert.ok(find(raceSettings.data.bookmarks, race.idOf('A')), 'remaining bookmarks stay intact');
 });
 
 test('Open all opens at most 50 tabs and says so', () => {

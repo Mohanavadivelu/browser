@@ -131,7 +131,9 @@ function createBookmarkActions(ctx) {
         });
         if (response !== 0) return false;
       }
-      settings.update({ bookmarks: bookmarkTree.remove(settings.data.bookmarks, [id]) });
+      const next = bookmarkTree.remove(settings.data.bookmarks, [id]);
+      if (!next) return false;
+      settings.update({ bookmarks: next });
       keepBookmarkIcons();
       notify(node.type === 'folder' ? `Deleted the folder “${node.title}”.` : 'Bookmark deleted.');
       changed();
@@ -182,7 +184,11 @@ function createBookmarkActions(ctx) {
         target = made.id;
       }
       if (title !== undefined) tree = bookmarkTree.update(tree, id, { title }) ?? tree;
-      if (target !== found.parent.id) tree = bookmarkTree.move(tree, id, target, 10000) ?? tree;
+      if (target !== found.parent.id) {
+        const moved = bookmarkTree.move(tree, id, target, 10000);
+        if (moved) tree = moved;
+        else target = found.parent.id;
+      }
       settings.update({ bookmarks: tree, bookmarkFolder: target });
       changed();
       return true;
