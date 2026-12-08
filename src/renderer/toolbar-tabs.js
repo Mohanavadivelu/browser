@@ -94,14 +94,15 @@ function tabNode(tab, { inSplit = false } = {}) {
     close.addEventListener('click', (event) => { event.stopPropagation(); api.tabs.close(tab.id); });
     node.append(close);
   }
+  const currentTab = () => state?.tabs.find((other) => other.id === tab.id) ?? tab;
   node.addEventListener('click', () => { hideTabCard(); api.tabs.activate(tab.id); });
-  node.addEventListener('mouseenter', () => scheduleTabCard(tab, node));
+  node.addEventListener('mouseenter', () => scheduleTabCard(currentTab(), node));
   node.addEventListener('mouseleave', hideTabCard);
   node.addEventListener('auxclick', (event) => { if (event.button === 1 && !tab.pinned) api.tabs.close(tab.id); });
   node.addEventListener('contextmenu', (event) => {
     event.preventDefault();
     hideTabCard();
-    openTabMenu(tab, event.clientX, event.clientY);
+    openTabMenu(currentTab(), event.clientX, event.clientY);
   });
   node.addEventListener('dragstart', (event) => {
     hideTabCard();
@@ -168,6 +169,15 @@ function groupChip(group) {
 let stripKeys = [];
 let stripNodes = new Map();
 
+// Only fields actually drawn in tabNode() / splitNode(), so frequent blocked/zoom/loading ticks
+// don't rebuild tab DOM nodes or dismiss hover cards.
+function tabVisualKey(tab) {
+  return [
+    tab.id, tab.title, tab.favicon, tab.crashed, tab.isPrivate, tab.pinned,
+    tab.sleeping, tab.audible, tab.muted, tab.groupId, tab.split?.id ?? null, tab.split?.side ?? null,
+  ];
+}
+
 function renderTabs({ fresh = false } = {}) {
   if (draggingTab !== null) return;
   const strip = $('tabs');
@@ -183,10 +193,10 @@ function renderTabs({ fresh = false } = {}) {
     if (tab.split?.side === 'right' && splitPartnerOf(tab)) continue;
     const partner = tab.split ? splitPartnerOf(tab) : null;
     if (partner) {
-      const shown = tab.id === state.activeId || partner.id === state.activeId;
-      parts.push({ key: `s${JSON.stringify([tab, partner, state.activeId, shown, colorOf(tab), state.memoryHover])}`, draw: () => splitNode(tab, partner) });
+      const activeSide = tab.id === state.activeId ? 'left' : partner.id === state.activeId ? 'right' : '';
+      parts.push({ key: `s${JSON.stringify([tabVisualKey(tab), tabVisualKey(partner), activeSide, colorOf(tab), state.memoryHover])}`, draw: () => splitNode(tab, partner) });
     } else {
-      parts.push({ key: `t${JSON.stringify([tab, tab.id === state.activeId, colorOf(tab), state.memoryHover])}`, draw: () => tabNode(tab) });
+      parts.push({ key: `t${JSON.stringify([tabVisualKey(tab), tab.id === state.activeId, colorOf(tab), state.memoryHover])}`, draw: () => tabNode(tab) });
     }
   }
   const keys = parts.map((part) => part.key);
@@ -285,17 +295,25 @@ async function newGroupFor(tabId) {
 // ---------- Dragging ----------
 // Where a dropped tab goes: before the first other tab shown whose middle is right of the
 // pointer, as a place among all the tabs (folded-away ones included).
+function stripItemIds(node) {
+  if (node.classList.contains('split-pair')) {
+    return [...node.querySelectorAll('.tab')].map((child) => Number(child.dataset.id));
+  }
+  return [Number(node.dataset.id)];
+}
+
 function dropIndex(clientX) {
-  // A split moves as one: neither of its sides is a place to drop it.
+  // Target top-level tabs and split pairs so a drop never lands between the two sides of a split.
   const unit = draggingUnit();
-  const others = [...$('tabs').querySelectorAll('.tab')].filter((node) => !unit.includes(Number(node.dataset.id)));
+  const others = [...$('tabs').querySelectorAll(':scope > .tab, :scope > .split-pair')]
+    .filter((node) => !stripItemIds(node).some((id) => unit.includes(id)));
   const at = others.findIndex((node) => {
     const box = node.getBoundingClientRect();
     return clientX < box.left + box.width / 2;
   });
   const index = at === -1 ? others.length : at;
   const order = state.tabs.map((tab) => tab.id).filter((id) => !unit.includes(id));
-  const target = others[index] ? Number(others[index].dataset.id) : null;
+  const target = others[index] ? stripItemIds(others[index])[0] : null;
   return { others, index, place: target === null ? order.length : order.indexOf(target) };
 }
 

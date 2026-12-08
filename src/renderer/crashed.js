@@ -20,8 +20,9 @@ try {
 } catch {
   // Keep the generic wording when the address cannot be parsed.
 }
-document.getElementById('reason').textContent = REASONS[reason] ?? 'it stopped unexpectedly';
+document.getElementById('reason').textContent = Object.hasOwn(REASONS, reason) ? REASONS[reason] : 'it stopped unexpectedly';
 document.getElementById('code').textContent = reason || 'unknown';
-document.getElementById('reload').addEventListener('click', () => { location.hash = 'reload'; });
+let reloadClicks = 0;
+document.getElementById('reload').addEventListener('click', () => { location.hash = `reload-${++reloadClicks}`; });
 document.getElementById('close').addEventListener('click', () => { location.hash = 'close'; });
 document.getElementById('reload').focus();

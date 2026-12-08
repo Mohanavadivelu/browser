@@ -7,6 +7,7 @@
 let tabSearchOpen = false;
 let tabSearchIndex = 0;
 let tabSearchShown = [];
+let tabSearchKey = '';
 
 // Every word typed must be in the title or the address.
 function tabMatches(tab, words) {
@@ -51,6 +52,8 @@ function tabSearchRow(tab, index, query) {
   row.append(main);
   const tags = [];
   if (tab.crashed) tags.push(['Crashed', 'crashed']);
+  if (tab.pinned) tags.push(['Pinned', 'pinned']);
+  if (tab.sleeping) tags.push(['Asleep', 'sleeping']);
   if (tab.audible && !tab.muted) tags.push(['Playing', 'sound']);
   if (tab.muted) tags.push(['Muted', 'sound']);
   if (tab.isPrivate) tags.push(['Private', 'private']);
@@ -62,11 +65,17 @@ function tabSearchRow(tab, index, query) {
 }
 
 function renderTabSearch() {
-  if (!tabSearchOpen) return;
+  if (!tabSearchOpen || !state) return;
   const query = $('tabSearchInput').value.trim();
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   tabSearchShown = state.tabs.filter((tab) => tabMatches(tab, words));
   tabSearchIndex = Math.min(tabSearchIndex, Math.max(0, tabSearchShown.length - 1));
+  const key = JSON.stringify([
+    query, tabSearchIndex, state.activeId, state.tabs.length,
+    tabSearchShown.map((t) => [t.id, t.title, t.url, t.favicon, t.crashed, t.pinned, t.sleeping, t.audible, t.muted, t.isPrivate]),
+  ]);
+  if (key === tabSearchKey) return;
+  tabSearchKey = key;
   $('tabSearchCount').textContent = query ? `${tabSearchShown.length} of ${state.tabs.length} tabs` : `${state.tabs.length} tabs`;
   const list = $('tabSearchList');
   list.replaceChildren(...(tabSearchShown.length
@@ -91,6 +100,7 @@ function goToTab(id) {
 }
 
 async function openTabSearch() {
+  if (!state) return;
   if (tabSearchOpen) {
     $('tabSearchInput').focus();
     $('tabSearchInput').select();
@@ -101,7 +111,9 @@ async function openTabSearch() {
   closeDownloads();
   closeVideos();
   closeSite();
+  if (typeof closeGroupEditor === 'function') closeGroupEditor();
   tabSearchOpen = true;
+  tabSearchKey = '';
   $('tabSearchInput').value = '';
   // Start on the tab after this one: searching is usually for another tab.
   const at = state.tabs.findIndex((tab) => tab.id === state.activeId);
@@ -115,6 +127,7 @@ async function openTabSearch() {
 function closeTabSearch() {
   if (!tabSearchOpen) return;
   tabSearchOpen = false;
+  tabSearchKey = '';
   $('tabSearchPanel').hidden = true;
   $('tabSearchButton').setAttribute('aria-expanded', 'false');
   requestOverlay('tabsearch', 0);
@@ -138,7 +151,7 @@ $('tabSearchInput').addEventListener('keydown', (event) => {
     if (chosen) goToTab(chosen.id);
   } else if (event.key === 'Delete' && (event.ctrlKey || event.metaKey)) {
     event.preventDefault();
-    if (chosen) api.tabs.close(chosen.id); // the list follows the new state
+    if (chosen && !chosen.pinned) api.tabs.close(chosen.id); // the list follows the new state
   } else if (event.key === 'Escape') {
     event.preventDefault();
     closeTabSearch();

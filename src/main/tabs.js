@@ -1,7 +1,6 @@
 'use strict';
 
 const { EventEmitter } = require('node:events');
-const { WebContentsView } = require('electron');
 const { contentPreferences, uiPreferences } = require('./sandbox/web-preferences');
 const {
   attachNavigationGuards, isAllowedUrl, resolveInput, internalUrl,
@@ -39,9 +38,10 @@ class TabManager extends EventEmitter {
   constructor({
     host, sessions, newTabPage, warningPage, crashedPage = 'crashed.html', libraryPage, preloadPath, zoom,
     getEngine, getHome, onBlocked, onInput, fetchFavicon = require('./favicons').fetchFavicon,
-    getNewTabTiles = () => null, onNewTabHide = () => {},
+    getNewTabTiles = () => null, onNewTabHide = () => {}, WebContentsView,
   }) {
     super();
+    this.WebContentsView = WebContentsView ?? null;
     this.fetchFavicon = fetchFavicon;
     this.host = host;
     this.sessions = sessions;
@@ -82,8 +82,19 @@ class TabManager extends EventEmitter {
     };
     // Pinned tabs stay together at the start of the strip; others come after them.
     const pinnedCount = this.pinnedCount();
-    const place = tab.pinned ? pinnedCount : Math.max(pinnedCount, index ?? this.order.length);
+    let place = tab.pinned ? pinnedCount : Math.max(pinnedCount, Math.min(index ?? this.order.length, this.order.length));
+    if (!tab.pinned && index !== undefined) {
+      const before = this.tabs.get(this.order[place - 1]);
+      const after = this.tabs.get(this.order[place]);
+      if (before?.splitId && before.splitId === after?.splitId) place += 1;
+      const beforeGroup = this.tabs.get(this.order[place - 1])?.groupId;
+      const afterGroup = this.tabs.get(this.order[place])?.groupId;
+      if (beforeGroup && beforeGroup === afterGroup) {
+        while (place < this.order.length && this.tabs.get(this.order[place])?.groupId === beforeGroup) place += 1;
+      }
+    }
     this.register(tab, place);
+    this.normalizeSplits();
     this.wireCommon(tab);
     this.wireWeb(tab);
     this.emit('created', tab);
@@ -96,10 +107,15 @@ class TabManager extends EventEmitter {
     return tab;
   }
 
+  createView(options) {
+    const View = this.WebContentsView ?? require('electron').WebContentsView;
+    return new View(options);
+  }
+
   newWebView(id, isPrivate) {
     const partition = this.sessions.partitionFor(id, isPrivate);
     this.sessions.ensure(partition, isPrivate ? 'private' : 'web');
-    const view = new WebContentsView({ webPreferences: contentPreferences(partition) });
+    const view = this.createView({ webPreferences: contentPreferences(partition) });
     view.setBackgroundColor('#ffffff');
     view.setVisible(false);
     return view;
@@ -127,15 +143,15 @@ class TabManager extends EventEmitter {
     const existing = [...this.tabs.values()].find((tab) => tab.kind === 'internal');
     if (existing) {
       existing.page = page;
-      existing.view.webContents.send('library:show', page);
+      if (isLive(existing.view?.webContents)) existing.view.webContents.send('library:show', page);
       this.activate(existing.id);
       return existing;
     }
     const id = this.nextId++;
-    const view = new WebContentsView({ webPreferences: uiPreferences(this.preloadPath) });
+    const view = this.createView({ webPreferences: uiPreferences(this.preloadPath) });
     view.setBackgroundColor('#1a1b1e');
     view.setVisible(false);
-    const tab = { id, view, isPrivate: false, kind: 'internal', page, title: '', favicon: '', loading: false };
+    const tab = { id, view, isPrivate: false, kind: 'internal', page, title: '', favicon: '', loading: false, groupId: null };
     this.register(tab);
     this.wireCommon(tab);
 
@@ -203,6 +219,16 @@ class TabManager extends EventEmitter {
     return isAppUrl(url) && new URL(url).pathname === `/${this.crashedPage}`;
   }
 
+  tabUrl(tab) {
+    if (!tab) return '';
+    if (tab.sleeping) return tab.sleeping.url;
+    const contents = tab.view?.webContents;
+    if (!isLive(contents)) return tab.crashed?.url ?? '';
+    const url = contents.getURL();
+    if (tab.crashed && this.isCrashPage(url)) return tab.crashed.url;
+    return url;
+  }
+
   showCrash(tab, reason) {
     const contents = tab.view.webContents;
     if (this.shuttingDown || !isLive(contents)) return;
@@ -246,7 +272,7 @@ class TabManager extends EventEmitter {
       if (isMainFrame && tab.crashed && this.isCrashPage(url)) {
         const action = new URL(url).hash;
         if (action === '#close') setImmediate(() => this.close(tab.id));
-        else if (action === '#reload' && tab.crashed.url) contents.loadURL(tab.crashed.url).catch(() => {});
+        else if ((action === '#reload' || action.startsWith('#reload-')) && tab.crashed.url) contents.loadURL(tab.crashed.url).catch(() => {});
         return;
       }
       if (isMainFrame) {
@@ -294,7 +320,10 @@ class TabManager extends EventEmitter {
     const partner = this.splitPartner(id);
     if (partner?.sleeping) this.wake(partner);
     const previous = this.tabs.get(this.activeId);
-    if (previous && previous !== tab && previous !== partner) previous.inactiveSince = Date.now();
+    const prevPartner = previous ? this.splitPartner(previous.id) : null;
+    const now = Date.now();
+    if (previous && previous !== tab && previous !== partner) previous.inactiveSince = now;
+    if (prevPartner && prevPartner !== tab && prevPartner !== partner) prevPartner.inactiveSince = now;
     tab.inactiveSince = null;
     if (partner) partner.inactiveSince = null;
     // A tab in a collapsed group opens the group.
@@ -305,7 +334,7 @@ class TabManager extends EventEmitter {
     if (split) split.focused = split.left === id ? 'left' : 'right';
     for (const other of this.tabs.values()) other.view?.setVisible(other === tab || other === partner);
     this.showSplit();
-    tab.view.webContents.focus();
+    if (isLive(tab.view?.webContents)) tab.view.webContents.focus();
     this.emit('activated', id);
     this.emit('change');
   }
@@ -325,7 +354,7 @@ class TabManager extends EventEmitter {
     const index = this.order.indexOf(id);
     const contents = tab.view?.webContents;
     const alive = isLive(contents);
-    const url = tab.sleeping ? tab.sleeping.url : alive ? contents.getURL() : '';
+    const url = this.tabUrl(tab);
     if (tab.kind === 'web' && !tab.isPrivate && isAllowedUrl(url)) {
       this.closed.push({ url, index });
       if (this.closed.length > MAX_CLOSED) this.closed.shift();
@@ -366,7 +395,20 @@ class TabManager extends EventEmitter {
     const pinnedCount = this.pinnedCount();
     const low = tab.pinned ? 0 : pinnedCount;
     const high = tab.pinned ? pinnedCount : this.order.length;
-    this.order.splice(Math.max(low, Math.min(index, high)), 0, ...ids);
+    let at = Math.max(low, Math.min(index, high));
+    if (!tab.pinned) {
+      const before = this.tabs.get(this.order[at - 1]);
+      const after = this.tabs.get(this.order[at]);
+      if (before?.splitId && before.splitId === after?.splitId) at += 1;
+      if (tab.kind !== 'web') {
+        const beforeGroup = this.tabs.get(this.order[at - 1])?.groupId;
+        const afterGroup = this.tabs.get(this.order[at])?.groupId;
+        if (beforeGroup && beforeGroup === afterGroup) {
+          while (at < this.order.length && this.tabs.get(this.order[at])?.groupId === beforeGroup) at += 1;
+        }
+      }
+    }
+    this.order.splice(at, 0, ...ids);
     if (!tab.pinned) this.followNeighbours(tab);
     this.normalizeSplits();
     this.emit('change');
@@ -374,6 +416,7 @@ class TabManager extends EventEmitter {
   }
 
   followNeighbours(tab) {
+    if (tab.kind !== 'web') return;
     const at = this.order.indexOf(tab.id);
     // A split's neighbour after it is the one after its right side.
     const end = tab.splitId ? this.order.indexOf(this.splitPartner(tab.id)?.id ?? tab.id) : at;
@@ -414,8 +457,8 @@ class TabManager extends EventEmitter {
   // The pinned tabs' addresses, in order, for the next start.
   pinnedUrls() {
     return this.order.map((id) => this.tabs.get(id))
-      .filter((tab) => tab.pinned && (tab.sleeping || isLive(tab.view?.webContents)))
-      .map((tab) => (tab.sleeping ? tab.sleeping.url : tab.view.webContents.getURL()))
+      .filter((tab) => tab.pinned && (tab.sleeping || tab.crashed || isLive(tab.view?.webContents)))
+      .map((tab) => this.tabUrl(tab))
       .filter((url) => isAllowedUrl(url));
   }
 
@@ -433,13 +476,21 @@ class TabManager extends EventEmitter {
     const id = `g${this.nextGroupId++}`;
     const group = {
       id,
-      name: String(name).slice(0, MAX_GROUP_NAME),
+      name: String(name).trim().slice(0, MAX_GROUP_NAME),
       color: GROUP_COLORS.includes(color) ? color : GROUP_COLORS.find((choice) => !used.has(choice)) ?? GROUP_COLORS[0],
       collapsed: false,
     };
     this.groups.set(id, group);
     const old = tab.groupId;
-    tab.groupId = id;
+    const ids = this.unitOf(tabId);
+    if (old) {
+      const remaining = this.groupMembers(old).filter((memberId) => !ids.includes(memberId));
+      if (remaining.length > 0) {
+        this.order = this.order.filter((otherId) => !ids.includes(otherId));
+        this.order.splice(this.order.indexOf(remaining.at(-1)) + 1, 0, ...ids);
+      }
+    }
+    for (const memberId of ids) this.tabs.get(memberId).groupId = id;
     this.normalizeSplits();
     if (old) this.dropEmptyGroup(old);
     this.emit('change');
@@ -469,10 +520,11 @@ class TabManager extends EventEmitter {
     const groupId = tab?.groupId;
     if (!groupId) return false;
     const ids = this.unitOf(tabId);
+    const orig = this.order.indexOf(ids[0]);
     this.order = this.order.filter((id) => !ids.includes(id));
     for (const id of ids) this.tabs.get(id).groupId = null;
     const members = this.groupMembers(groupId);
-    const at = members.length ? this.order.indexOf(members.at(-1)) + 1 : this.order.length;
+    const at = members.length ? this.order.indexOf(members.at(-1)) + 1 : orig;
     this.order.splice(at, 0, ...ids);
     this.dropEmptyGroup(groupId);
     this.emit('change');
@@ -507,7 +559,15 @@ class TabManager extends EventEmitter {
 
   closeGroup(groupId) {
     const members = this.groupMembers(groupId);
-    for (const id of members) this.close(id);
+    if (members.length === 0) return 0;
+    const memberSet = new Set(members);
+    if (memberSet.has(this.activeId)) {
+      const outside = this.order.find((id) => !memberSet.has(id));
+      if (outside) this.activate(outside);
+    }
+    // Close inactive members first so closing the active tab never wakes another member of the group.
+    const ordered = [...members].sort((a, b) => (a === this.activeId ? 1 : b === this.activeId ? -1 : 0));
+    for (const id of ordered) this.close(id);
     return members.length;
   }
 
@@ -659,7 +719,7 @@ class TabManager extends EventEmitter {
 
   open(url) {
     const tab = this.active;
-    if (!tab || tab.kind === 'internal') this.create({ url });
+    if (!tab || tab.kind === 'internal' || !isLive(tab.view?.webContents)) this.create({ url });
     else tab.view.webContents.loadURL(url).catch(() => {});
   }
 
@@ -670,40 +730,83 @@ class TabManager extends EventEmitter {
       return;
     }
     const tab = this.active;
-    if (!tab || tab.kind === 'internal') this.create();
+    if (!tab || tab.kind === 'internal' || !isLive(tab.view?.webContents)) this.create();
     else this.loadNewTabPage(tab.view.webContents, tab.isPrivate);
   }
 
   back() {
-    const history = this.active?.view.webContents.navigationHistory;
+    const contents = this.active?.view?.webContents;
+    if (!isLive(contents)) return;
+    const history = contents.navigationHistory;
     if (history?.canGoBack()) history.goBack();
   }
 
   forward() {
-    const history = this.active?.view.webContents.navigationHistory;
+    const contents = this.active?.view?.webContents;
+    if (!isLive(contents)) return;
+    const history = contents.navigationHistory;
     if (history?.canGoForward()) history.goForward();
   }
 
   reload() {
-    this.active?.view.webContents.reload();
+    const tab = this.active;
+    const contents = tab?.view?.webContents;
+    if (!isLive(contents)) return;
+    if (tab.crashed && this.isCrashPage(contents.getURL()) && tab.crashed.url) {
+      contents.loadURL(tab.crashed.url).catch(() => {});
+      return;
+    }
+    contents.reload();
   }
 
   // Reloads without the cache, like Ctrl+Shift+R in other browsers.
   reloadIgnoringCache() {
-    this.active?.view.webContents.reloadIgnoringCache();
+    const tab = this.active;
+    const contents = tab?.view?.webContents;
+    if (!isLive(contents)) return;
+    if (tab.crashed && this.isCrashPage(contents.getURL()) && tab.crashed.url) {
+      contents.loadURL(tab.crashed.url).catch(() => {});
+      return;
+    }
+    contents.reloadIgnoringCache();
   }
 
   stop() {
-    this.active?.view.webContents.stop();
+    const contents = this.active?.view?.webContents;
+    if (isLive(contents)) contents.stop();
   }
 
   snapshot() {
     return this.order.map((id) => {
       const tab = this.tabs.get(id);
       if (tab.sleeping) return this.sleepingSnapshot(tab);
-      const contents = tab.view.webContents;
-      const url = contents.getURL();
+      const contents = tab.view?.webContents;
       const internal = tab.kind === 'internal';
+      if (!isLive(contents)) {
+        const url = this.tabUrl(tab);
+        return {
+          id,
+          kind: tab.kind,
+          title: tab.title || (internal ? 'Simple Browser' : url || 'New tab'),
+          url: internal ? internalUrl(tab.page) : isAppUrl(url) ? '' : url,
+          crashed: Boolean(tab.crashed),
+          favicon: tab.favicon,
+          loading: false,
+          isPrivate: tab.isPrivate,
+          zoom: 1,
+          blocked: tab.blocked ?? 0,
+          audible: false,
+          muted: false,
+          canGoBack: false,
+          canGoForward: false,
+          pinned: Boolean(tab.pinned),
+          groupId: tab.groupId ?? null,
+          split: this.splitInfo(id),
+          sleeping: false,
+          readerable: false,
+        };
+      }
+      const url = contents.getURL();
       // A crashed page's tab shows the page's address, not the crash page's.
       const crashed = Boolean(tab.crashed) && this.isCrashPage(url);
       return {
@@ -765,8 +868,8 @@ class TabManager extends EventEmitter {
       const tab = this.tabs.get(id);
       if (tab.kind !== 'web' || tab.isPrivate || tab.pinned) continue;
       // A page already closed (the window going) has nothing to keep.
-      if (!tab.sleeping && !isLive(tab.view?.webContents)) continue;
-      const url = tab.sleeping ? tab.sleeping.url : tab.view.webContents.getURL();
+      if (!tab.sleeping && !tab.crashed && !isLive(tab.view?.webContents)) continue;
+      const url = this.tabUrl(tab);
       if (!isAllowedUrl(url)) continue;
       if (id === this.activeId) active = urls.length;
       if (tab.groupId) {
@@ -842,9 +945,13 @@ class TabManager extends EventEmitter {
       other = this.tabs.get(otherId);
       if (!this.canSplit(other) || other.isPrivate !== tab.isPrivate) return null;
     }
-    // The new side joins the tab's group (or leaves its own).
+    // The new side joins the tab's group (or leaves its own) and moves beside `tab` so `side: 'left'`
+    // never pulls `tab` out of its group or position.
     const oldGroup = other.groupId;
     other.groupId = tab.groupId;
+    this.order.splice(this.order.indexOf(other.id), 1);
+    const tabAt = this.order.indexOf(tab.id);
+    this.order.splice(side === 'left' ? tabAt : tabAt + 1, 0, other.id);
     const splitId = `s${this.nextSplitId++}`;
     const [left, right] = side === 'left' ? [other, tab] : [tab, other];
     this.splits.set(splitId, { id: splitId, left: left.id, right: right.id, ratio: snapRatio(ratio), focused: side === 'left' ? 'left' : 'right' });

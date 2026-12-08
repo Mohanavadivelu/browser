@@ -15,16 +15,21 @@ function drawGroupEditor() {
   }
   if (document.activeElement !== $('groupName')) $('groupName').value = group.name;
   const swatches = $('groupColors');
-  swatches.replaceChildren(...GROUP_COLOR_NAMES.map((color) => {
-    const swatch = element('button', `group-swatch group-${color}`);
-    swatch.type = 'button';
-    swatch.setAttribute('role', 'radio');
-    swatch.setAttribute('aria-checked', String(color === group.color));
-    swatch.setAttribute('aria-label', color[0].toUpperCase() + color.slice(1));
-    swatch.title = swatch.getAttribute('aria-label');
-    swatch.addEventListener('click', () => api.tabs.updateGroup(group.id, { color }));
-    return swatch;
-  }));
+  if (swatches.childElementCount === 0) {
+    swatches.replaceChildren(...GROUP_COLOR_NAMES.map((color) => {
+      const swatch = element('button', `group-swatch group-${color}`);
+      swatch.type = 'button';
+      swatch.dataset.color = color;
+      swatch.setAttribute('role', 'radio');
+      swatch.setAttribute('aria-label', color[0].toUpperCase() + color.slice(1));
+      swatch.title = swatch.getAttribute('aria-label');
+      swatch.addEventListener('click', () => { if (editingGroup) api.tabs.updateGroup(editingGroup, { color }); });
+      return swatch;
+    }));
+  }
+  for (const swatch of swatches.children) {
+    swatch.setAttribute('aria-checked', String(swatch.dataset.color === group.color));
+  }
   const chip = document.querySelector(`.group-chip[data-group="${group.id}"]`);
   const anchor = chip?.getBoundingClientRect() ?? { left: 8, bottom: chromeHeight() - 40 };
   panel.style.top = `${Math.round(anchor.bottom + 8)}px`;

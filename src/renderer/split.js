@@ -107,6 +107,7 @@ function narrowHeader() {
     pick.addEventListener('click', () => { if (which !== geometry.focused) api.split.focus(which); });
     head.append(pick);
   }
+  if (sides?.[side]?.isPrivate) head.append(element('span', 'tag', 'Private'));
   head.append(menuButton(side));
   return head;
 }
@@ -224,18 +225,25 @@ function endDrag() {
 // Bringing this view in front of the pages can take the focus from it, and cancel the pointer it
 // was following: the drag goes on until the button is let go (or found up, above).
 document.addEventListener('pointerup', endDrag);
+window.addEventListener('blur', endDrag);
+
+let hasLayout = false;
+let hasSides = false;
 
 api.onSplitLayout((next) => {
+  hasLayout = true;
   geometry = next;
-  draw();
+  if (dragging && (!next || next.narrow)) endDrag();
+  else draw();
 });
 api.onSplitState((next) => {
+  hasSides = true;
   sides = next;
   draw();
 });
 api.split.state().then((initial) => {
   if (!initial) return;
-  geometry = initial.geometry ?? geometry;
-  sides = initial.sides ?? sides;
+  if (!hasLayout && initial.geometry !== undefined) geometry = initial.geometry;
+  if (!hasSides && initial.sides !== undefined) sides = initial.sides;
   draw();
 });
